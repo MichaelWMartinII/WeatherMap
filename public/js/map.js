@@ -17,6 +17,7 @@ const MapModule = (() => {
   function init(containerId) {
     map = L.map(containerId, {
       zoomControl: false,
+      zoomSnap: 0.25, // lets a route fill the space it has
       attributionControl: true,
     }).setView([39.8283, -98.5795], 5); // Center of US
 
@@ -134,8 +135,8 @@ const MapModule = (() => {
     const bounds = L.latLngBounds(coords);
     // Keep clear of the search bar and the route panel
     map.fitBounds(bounds, {
-      paddingTopLeft: [40 + (covered?.left || 0), 110],
-      paddingBottomRight: [40, 40 + (covered?.bottom || 0)],
+      paddingTopLeft: [40 + (covered?.left || 0), covered?.top || 110],
+      paddingBottomRight: [40, 24 + (covered?.bottom || 0)],
       maxZoom: 16,
     });
   }

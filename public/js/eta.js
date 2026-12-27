@@ -29,7 +29,7 @@ const ETAModule = (() => {
       parts.push(`+${Utils.formatDuration(trafficDelaySec)} traffic`);
     }
 
-    if (weatherDelaySec > 30 && worstCondition) {
+    if (weatherDelaySec > 60 && worstCondition) {
       parts.push(`+${Utils.formatDuration(weatherDelaySec)} ${worstCondition.label.toLowerCase()}`);
       if (worstCondition.cssClass === 'snow') deltaClass = 'snow';
       else deltaClass = 'rain';

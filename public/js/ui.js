@@ -82,7 +82,8 @@ const UI = (() => {
 
   /** Pixels of map the panel hides, so the route can be fitted beside it. */
   function coveredArea() {
-    return isWide() ? { left: 396, bottom: 0 } : { left: 0, bottom: window.innerHeight * 0.55 };
+    const top = document.getElementById('radar-controls').classList.contains('hidden') ? 105 : 155;
+    return isWide() ? { top, left: 396, bottom: 0 } : { top, left: 0, bottom: window.innerHeight * 0.55 };
   }
 
   function applyTy(ty, animate) {
