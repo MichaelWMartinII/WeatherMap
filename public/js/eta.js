@@ -21,31 +21,18 @@ const ETAModule = (() => {
     const trafficDelaySec = adjustedDuration - weatherAdjustedDuration;
     const weatherDelaySec = weatherAdjustedDuration - baselineDuration;
 
-    let delta = null;
-    let deltaClass = 'clear';
     const parts = [];
-
-    if (trafficDelaySec > 60) {
-      parts.push(`+${Utils.formatDuration(trafficDelaySec)} traffic`);
-    }
-
+    let deltaClass = 'clear';
     if (weatherDelaySec > 60 && worstCondition) {
-      parts.push(`+${Utils.formatDuration(weatherDelaySec)} ${worstCondition.label.toLowerCase()}`);
-      if (worstCondition.cssClass === 'snow') deltaClass = 'snow';
-      else deltaClass = 'rain';
+      parts.push(`${Utils.formatDuration(weatherDelaySec)} for ${worstCondition.label.toLowerCase()}`);
+      deltaClass = worstCondition.cssClass;
     }
+    if (trafficDelaySec > 60) parts.push(`${Utils.formatDuration(trafficDelaySec)} for usual traffic`);
 
-    if (parts.length > 0) {
-      delta = parts.join('  ·  ');
-      if (deltaClass === 'clear' && trafficDelaySec > 60) deltaClass = 'rain';
-    } else {
-      delta = 'No delays expected';
-      deltaClass = 'clear';
-    }
+    let delta = parts.length ? `Includes about ${parts.join(' and ')}` : 'No delays expected';
+    if (weatherPartial) delta += '. No forecast for part of the trip';
 
-    if (weatherPartial) delta += '  ·  no forecast for part of the trip';
-
-    // Weather strip — one entry per stretch of the same kind of weather
+    // Weather list — one entry per stretch of the same kind of weather
     const timelinePoints = RouteWeather.stretches(timeline).map((run) => {
       const start = Utils.formatTime(run[0].arrivalTime);
       const end = Utils.formatTime(run[run.length - 1].arrivalTime);
@@ -55,6 +42,7 @@ const ETAModule = (() => {
         time: start === end ? start : `${start}–${end}`,
         label: worst.label,
         cssClass: worst.cssClass,
+        temp: worst.temperature == null ? '' : Utils.formatTemp(worst.temperature),
       };
     });
 
@@ -78,17 +66,22 @@ const ETAModule = (() => {
           lat, lng,
           cssClass: condition.cssClass,
           speedFactor: condition.speedFactor,
-          text: `${condition.icon} ${Utils.formatTemp(condition.temperature)}`,
+          html: `${Icons.svg(condition.icon)}${Utils.formatTemp(condition.temperature)}`,
           title: `${condition.label} around ${Utils.formatTime(arrivalTime)}`,
         };
       });
+  }
+
+  /** To the nearest 5 minutes: the slowdowns are estimates, so don't sound exact. */
+  function aboutMinutes(seconds) {
+    return Utils.formatDuration(Math.round(seconds / 300) * 300);
   }
 
   /** The line above the departure chart. */
   function departureAdvice({ slots, best }) {
     if (slots.length === 0) return '';
     if (best) {
-      return `Leave at ${Utils.formatTime(best.time)} to save ${Utils.formatDuration(slots[0].delay - best.delay)}`;
+      return `Leave at ${Utils.formatTime(best.time)} to save about ${aboutMinutes(slots[0].delay - best.delay)}`;
     }
     if (slots.every((s) => s.delay < 60)) return 'Clear roads whenever you leave';
     return 'Now is as good a time as any';
@@ -99,11 +92,10 @@ const ETAModule = (() => {
    */
   function buildDirectionSteps(steps, timeline, totalDistance) {
     return steps.map((step) => {
-      const icon = RoutingModule.getManeuverIcon(step.maneuver, step.modifier);
-      const dist = Utils.formatDistance(step.distance);
+      const dist = step.distance > 0 ? Utils.formatDistance(step.distance) : '';
 
       // Find weather at this step's location
-      let weather = '';
+      let weather = null;
       if (step.location && timeline.length > 0) {
         const stepLat = step.location[1]; // OSRM returns [lng, lat]
         const stepLng = step.location[0];
@@ -116,12 +108,11 @@ const ETAModule = (() => {
         }
 
         if (nearest.condition.speedFactor < 0.95) {
-          weather = `${nearest.condition.icon} ${nearest.condition.label}`;
+          weather = nearest.condition;
         }
       }
 
       return {
-        icon,
         instruction: step.instruction,
         distance: dist,
         weather,

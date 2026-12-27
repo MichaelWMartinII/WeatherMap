@@ -8,8 +8,6 @@ const MapModule = (() => {
   let routePolylines = [];
   let badges = [];
   let badgeList = [];
-  let previewMarker;
-  let isFollowing = false;
 
   const TILE_URL = 'https://{s}.tile.openstreetmap.org/{z}/{x}/{y}.png';
   const TILE_ATTR = '&copy; <a href="https://www.openstreetmap.org/copyright">OSM</a>';
@@ -27,6 +25,8 @@ const MapModule = (() => {
       className: 'base-tiles',
     }).addTo(map);
 
+    map.attributionControl.setPrefix('<a href="https://leafletjs.com">Leaflet</a>');
+
     // Zoom control, clear of the search and radar bars
     L.control.zoom({ position: 'bottomright' }).addTo(map);
 
@@ -39,15 +39,14 @@ const MapModule = (() => {
     return map;
   }
 
+  /** kind: here, start, end or tracked */
+  function dot(kind) {
+    return L.divIcon({ className: `dot ${kind}`, iconSize: [18, 18] });
+  }
+
   function setOriginMarker(lat, lng, label) {
     if (originMarker) map.removeLayer(originMarker);
-    originMarker = L.circleMarker([lat, lng], {
-      radius: 8,
-      color: '#4a9eff',
-      fillColor: '#4a9eff',
-      fillOpacity: 1,
-      weight: 2,
-    }).addTo(map);
+    originMarker = L.marker([lat, lng], { icon: dot('start') }).addTo(map);
     if (label) originMarker.bindTooltip(textEl(label));
     return originMarker;
   }
@@ -62,7 +61,7 @@ const MapModule = (() => {
 
   function setDestMarker(lat, lng, label) {
     if (destMarker) map.removeLayer(destMarker);
-    destMarker = L.marker([lat, lng]).addTo(map);
+    destMarker = L.marker([lat, lng], { icon: dot('end') }).addTo(map);
     if (label) destMarker.bindTooltip(textEl(label));
     return destMarker;
   }
@@ -70,28 +69,11 @@ const MapModule = (() => {
   function clearMarkers() {
     if (originMarker) { map.removeLayer(originMarker); originMarker = null; }
     if (destMarker) { map.removeLayer(destMarker); destMarker = null; }
-    if (previewMarker) { map.removeLayer(previewMarker); previewMarker = null; }
-  }
-
-  function setPreviewMarker(lat, lng) {
-    if (previewMarker) map.removeLayer(previewMarker);
-    previewMarker = L.circleMarker([lat, lng], {
-      radius: 6,
-      color: '#ff9800',
-      fillColor: '#ff9800',
-      fillOpacity: 0.8,
-      weight: 2,
-    }).addTo(map);
-  }
-
-  function clearPreviewMarker() {
-    if (previewMarker) { map.removeLayer(previewMarker); previewMarker = null; }
   }
 
   /**
    * Draw route with optional color-coded segments.
    * segments: [{ coords: [[lat,lng],...], color: '#hex' }]
-   * If no segments, draws a single blue polyline from coords array.
    */
   function drawRoute(segments) {
     clearRoute();
@@ -99,9 +81,9 @@ const MapModule = (() => {
 
     for (const seg of segments) {
       const line = L.polyline(seg.coords, {
-        color: seg.color || '#4a9eff',
+        color: seg.color,
         weight: 5,
-        opacity: 0.85,
+        opacity: 1,
         lineCap: 'round',
         lineJoin: 'round',
       }).addTo(map);
@@ -117,12 +99,12 @@ const MapModule = (() => {
     drawBadges([]);
   }
 
-  /** badges: [{ lat, lng, text, title, cssClass }] */
+  /** badges: [{ lat, lng, html, title, cssClass }] */
   function drawBadges(list) {
     badgeList = list;
     for (const b of badges) map.removeLayer(b);
     badges = withRoom(list).map((b) => L.marker([b.lat, b.lng], {
-      icon: L.divIcon({ className: `weather-badge ${b.cssClass}`, html: `<span>${b.text}</span>`, iconSize: [0, 0] }),
+      icon: L.divIcon({ className: `weather-badge ${b.cssClass}`, html: `<span>${b.html}</span>`, iconSize: [0, 0] }),
       title: b.title,
       interactive: false,
     }).addTo(map));
@@ -143,8 +125,8 @@ const MapModule = (() => {
     const bounds = L.latLngBounds(coords);
     // Keep clear of the search bar and the route panel
     map.fitBounds(bounds, {
-      paddingTopLeft: [40 + (covered?.left || 0), covered?.top || 110],
-      paddingBottomRight: [40, 24 + (covered?.bottom || 0)],
+      paddingTopLeft: [40 + covered.left, covered.top],
+      paddingBottomRight: [40, 24 + covered.bottom],
       maxZoom: 16,
     });
   }
@@ -153,54 +135,17 @@ const MapModule = (() => {
     map.flyTo([lat, lng], zoom || 14, { duration: 1 });
   }
 
-  function startFollowing(lat, lng) {
-    isFollowing = true;
-    map.setView([lat, lng], 17, { animate: true });
-    // If user manually drags, stop following
-    map.once('dragstart', () => { isFollowing = false; });
-  }
-
-  function stopFollowing() {
-    isFollowing = false;
-  }
-
-  function updateFollowPosition(lat, lng) {
-    if (!isFollowing) return;
-    map.panTo([lat, lng], { animate: true, duration: 0.5 });
-  }
-
-  function isInFollowMode() {
-    return isFollowing;
-  }
-
-  function getBounds() {
-    if (!map) return null;
-    const b = map.getBounds();
-    return {
-      south: b.getSouth(),
-      west: b.getWest(),
-      north: b.getNorth(),
-      east: b.getEast(),
-    };
-  }
-
   return {
     init,
     getMap,
-    getBounds,
+    dot,
     setOriginMarker,
     setDestMarker,
     clearMarkers,
-    setPreviewMarker,
-    clearPreviewMarker,
     drawRoute,
     drawBadges,
     clearRoute,
     fitToRoute,
     flyTo,
-    startFollowing,
-    stopFollowing,
-    updateFollowPosition,
-    isInFollowMode,
   };
 })();

@@ -1,11 +1,11 @@
 {
   "name": "WeatherMap",
   "short_name": "WeatherMap",
-  "description": "Navigation with live weather radar and weather-adjusted ETAs",
+  "description": "See the weather you’ll drive through, and when to leave",
   "start_url": ".",
   "display": "standalone",
-  "background_color": "#1a1a2e",
-  "theme_color": "#1a1a2e",
+  "background_color": "#000000",
+  "theme_color": "#000000",
   "orientation": "portrait-primary",
   "icons": [
     {

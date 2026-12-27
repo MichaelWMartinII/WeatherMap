@@ -49,7 +49,7 @@ test('finds the soonest good time to leave', () => {
   const o = RouteWeather.departures(samples((h) => (h < 5 ? 75 : 0)), route, new Date(START));
   assert.equal(o.slots.length, 24);
   assert.equal(o.best.time.getTime(), START + 5 * HOUR);
-  assert.match(ETAModule.departureAdvice(o), /^Leave at .+ to save 1h 38m$/);
+  assert.match(ETAModule.departureAdvice(o), /^Leave at .+ to save about 1h 40m$/);
 });
 
 test("doesn't tell you to wait when waiting won't help", () => {
@@ -93,7 +93,7 @@ test('the route is coloured without gaps', () => {
   const coords = Array.from({ length: 11 }, (_, i) => [0, i / 10]);
   const timeline = ['clear', 'snow', 'clear'].map((cssClass, i) => ({ cumulativeDistance: i * 55597, condition: { cssClass } }));
   const segs = RouteWeather.colorSegments(coords, timeline);
-  assert.deepEqual(segs.map((s) => s.color), ['#4caf50', '#b388ff', '#4caf50']);
+  assert.deepEqual(segs.map((s) => s.color), ['#f1f0ec', '#b9a5f7', '#f1f0ec']);
   for (let i = 1; i < segs.length; i++) assert.deepEqual(segs[i].coords[0], segs[i - 1].coords.at(-1));
 });
 
@@ -107,4 +107,10 @@ test('search falls back when Photon is down', async () => {
 
 test('durations never read 1h 60m', () => {
   assert.equal(app().Utils.formatDuration(7190), '2h');
+});
+
+test('a clear night gets a moon, and snow at night is still snow', () => {
+  const { WeatherModule } = app();
+  const at = (code, day) => WeatherModule.getConditionAtTime({ ...forecast(() => code), isDay: Array(48).fill(day) }, START).icon;
+  assert.deepEqual([at(0, 1), at(0, 0), at(75, 0)], ['clear', 'night', 'snow']);
 });

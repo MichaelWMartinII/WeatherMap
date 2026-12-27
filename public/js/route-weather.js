@@ -12,14 +12,15 @@ const RouteWeather = (() => {
   const TARGET_SAMPLES = 20;
   const MIN_SAMPLE_DISTANCE = 5000; // 5 km
 
+  // The same colours as in main.css
   const COLORS = {
-    clear: '#4caf50',
-    fog: '#9e9e9e',
-    rain: '#ff9800',
-    heavy: '#ef5350',
-    snow: '#b388ff',
-    storm: '#ef5350',
-    unknown: '#4a9eff',
+    clear: '#f1f0ec',
+    fog: '#a3abb3',
+    rain: '#6cb0ea',
+    heavy: '#ec6f55',
+    snow: '#b9a5f7',
+    storm: '#ec6f55',
+    unknown: '#a9a8a3',
   };
 
   /**

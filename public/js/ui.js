@@ -1,24 +1,18 @@
 /**
- * ui.js — Google/Apple Maps-style bottom sheet + nav bar.
+ * ui.js — The search box, the route panel and the settings.
  *
- * Sheet states: peek (compact ETA), half (+ weather/departure), full (+ directions)
- * Nav mode:     top blue bar with next-turn instruction
+ * On a phone the panel slides up in steps: peek (time), half (+ when to leave), full.
+ * On a wide screen it sits beside the map.
  */
 const UI = (() => {
-
-  // ── compat ──────────────────────────────────────────────────
-  const SNAP_COLLAPSED = 0;
-  const SNAP_HALF      = 1;
-  const SNAP_FULL      = 2;
 
   // ── state ────────────────────────────────────────────────────
   let sheet, sheetHandle, sheetContent;
   let inputTo, inputFrom, searchDropdown, searchResults;
   let fromLabel, fromEditRow;
   let routeEta, routeDistance, weatherDelta;
-  let weatherTimeline, directionsList, departureInput, btnDepartNow;
-  let btnStartNav, btnClearRoute;
-  let navBar, navTurnIcon, navTurnDistance, navTurnInstruction;
+  let weatherList, directionsList, departureInput, btnDepartNow;
+  let btnClearRoute, openMaps, welcome;
 
   let snapLevel = -1; // -1=hidden, 0=peek, 1=half, 2=full
   let dragging  = false;
@@ -47,16 +41,13 @@ const UI = (() => {
     routeEta       = document.getElementById('route-eta');
     routeDistance  = document.getElementById('route-distance');
     weatherDelta   = document.getElementById('weather-delta');
-    weatherTimeline= document.getElementById('weather-timeline');
+    weatherList    = document.getElementById('weather-list');
     directionsList = document.getElementById('directions-list');
     departureInput = document.getElementById('departure-time');
     btnDepartNow   = document.getElementById('btn-depart-now');
-    btnStartNav    = document.getElementById('btn-start-nav');
+    openMaps       = document.getElementById('open-maps');
+    welcome        = document.getElementById('welcome');
     btnClearRoute  = document.getElementById('btn-clear-route');
-    navBar             = document.getElementById('nav-bar');
-    navTurnIcon        = document.getElementById('nav-turn-icon');
-    navTurnDistance    = document.getElementById('nav-turn-distance');
-    navTurnInstruction = document.getElementById('nav-turn-instruction');
 
     setupSearch();
     setupSearchClear();
@@ -65,8 +56,7 @@ const UI = (() => {
     setupDepartureTime();
     setupClearRoute();
     setupSettings();
-    setupNavButton();
-    setupEndNav();
+    new ResizeObserver(updateCovered).observe(welcome);
   }
 
   // ── sheet drag ───────────────────────────────────────────────
@@ -77,13 +67,27 @@ const UI = (() => {
     const vh = window.innerHeight;
     if (level < 0) return vh;
     if (level === 2 || isWide()) return 0;
-    return Math.max(0, sheet.offsetHeight - (level === 0 ? 140 : vh * 0.55));
+    return Math.max(0, sheet.offsetHeight - (level === 0 ? peekHeight() : vh * 0.55));
+  }
+
+  const peekHeight = () => weatherDelta.offsetTop + weatherDelta.offsetHeight + 14;
+
+  /** Lifts the map's credits clear of whichever panel is showing. */
+  function updateCovered() {
+    let px = 0;
+    if (!isWide()) px = snapLevel >= 0 ? sheet.offsetHeight - getSnapTy(snapLevel) : welcome.offsetHeight;
+    document.documentElement.style.setProperty('--covered', `${px}px`);
+  }
+
+  function showWelcome(on) {
+    welcome.classList.toggle('hidden', !on);
+    updateCovered();
   }
 
   /** Pixels of map the panel hides, so the route can be fitted beside it. */
   function coveredArea() {
-    const top = document.getElementById('radar-controls').classList.contains('hidden') ? 105 : 155;
-    return isWide() ? { top, left: 396, bottom: 0 } : { top, left: 0, bottom: window.innerHeight * 0.55 };
+    const top = document.getElementById('radar-controls').classList.contains('hidden') ? 110 : 165;
+    return isWide() ? { top, left: 412, bottom: 0 } : { top, left: 0, bottom: window.innerHeight * 0.55 };
   }
 
   function applyTy(ty, animate) {
@@ -91,6 +95,7 @@ const UI = (() => {
       ? 'transform 0.38s cubic-bezier(0.25, 0.46, 0.45, 0.94)'
       : 'none';
     sheet.style.transform = `translateY(${ty}px)`;
+    updateCovered();
   }
 
   function snapTo(level) {
@@ -107,7 +112,7 @@ const UI = (() => {
       snapLevel = level;
       if (level < 0) {
         applyTy(window.innerHeight, true);
-        setTimeout(() => sheet.classList.add('hidden'), 380);
+        setTimeout(() => { if (snapLevel < 0) sheet.classList.add('hidden'); }, 380);
       } else {
         applyTy(getSnapTy(level), true);
       }
@@ -175,8 +180,25 @@ const UI = (() => {
 
     // Tapping peek area expands to half
     document.getElementById('sheet-peek').addEventListener('click', (e) => {
-      if (e.target.closest('#sheet-peek-actions')) return; // don't intercept buttons
+      if (e.target.closest('a, button')) return;
       if (snapLevel === 0) snapTo(1);
+    });
+
+    // Swiping up or scrolling anywhere on the panel opens it fully, not just the handle
+    let swipeFrom = null;
+    sheetContent.addEventListener('touchstart', (e) => {
+      swipeFrom = e.target.closest('#leave-chart') ? null : e.touches[0].clientY;
+    }, { passive: true });
+    sheetContent.addEventListener('touchmove', (e) => {
+      if (swipeFrom === null || snapLevel === 2 || swipeFrom - e.touches[0].clientY < 24) return;
+      swipeFrom = null;
+      snapTo(2);
+    }, { passive: true });
+    sheetContent.addEventListener('wheel', (e) => { if (e.deltaY > 0 && snapLevel < 2) snapTo(2); }, { passive: true });
+
+    // Tabbing into a part that's below the screen's edge opens the panel fully
+    sheetContent.addEventListener('focusin', (e) => {
+      if (snapLevel < 2 && e.target.matches(':focus-visible') && !e.target.closest('#sheet-peek')) snapTo(2);
     });
   }
 
@@ -194,7 +216,7 @@ const UI = (() => {
         const loc    = center ? { lat: center.lat, lng: center.lng } : null;
         const results = await SearchModule.geocode(query, loc);
         showResults(results, field);
-      } catch { clearResults(); }
+      } catch { showMessage('Search isn’t available right now'); }
     }, 400);
 
     inputTo.addEventListener('focus', () => {
@@ -211,56 +233,40 @@ const UI = (() => {
       debouncedSearch(e.target.value, 'from');
     });
 
+    // Enter takes the first place, Escape closes the list
+    [inputTo, inputFrom].forEach((input) => input.addEventListener('keydown', (e) => {
+      if (e.key === 'Enter') searchResults.querySelector('button')?.click();
+      if (e.key === 'Escape') { input.blur(); closeSearch(); }
+    }));
+
     // Close dropdown when map is tapped
     document.getElementById('map').addEventListener('click', closeSearch);
   }
 
   function showSuggestions() {
     clearResults();
-    const SAVED_ICONS = { home: '🏠', work: '💼' };
-    const SAVED_LABELS = { home: 'Home', work: 'Work' };
-    const saved   = ['home', 'work'].map((k) => ({ key: k, place: SearchModule.getSavedPlace(k) })).filter((s) => s.place);
-    const recents = SearchModule.getRecents();
-    if (!saved.length && !recents.length) return;
-
-    if (saved.length) {
-      searchResults.appendChild(makeSectionHeader('Saved Places'));
-      saved.forEach(({ key, place }) => {
-        const item = document.createElement('div');
-        item.className = 'search-result-item suggestion-item';
-        item.innerHTML = `
-          <span class="suggestion-icon">${SAVED_ICONS[key]}</span>
-          <div class="suggestion-text">
-            <div class="search-result-name">${SAVED_LABELS[key]}</div>
-            <div class="search-result-address">${esc(place.displayName)}</div>
-          </div>`;
-        item.addEventListener('click', () => selectSuggestion(place));
-        searchResults.appendChild(item);
-      });
+    for (const [key, label] of [['home', 'Home'], ['work', 'Work']]) {
+      const place = SearchModule.getSavedPlace(key);
+      if (place) addPlace(label, place.displayName, () => selectSuggestion(place));
     }
-
-    if (recents.length) {
-      searchResults.appendChild(makeSectionHeader('Recent'));
-      recents.forEach((r) => {
-        const item = document.createElement('div');
-        item.className = 'search-result-item suggestion-item';
-        item.innerHTML = `
-          <span class="suggestion-icon">🕐</span>
-          <div class="suggestion-text">
-            <div class="search-result-name">${esc(r.name)}</div>
-            <div class="search-result-address">${esc(r.displayName)}</div>
-          </div>`;
-        item.addEventListener('click', () => selectSuggestion(r));
-        searchResults.appendChild(item);
-      });
-    }
+    for (const r of SearchModule.getRecents()) addPlace(r.name, r.displayName, () => selectSuggestion(r));
   }
 
-  function makeSectionHeader(label) {
-    const hdr = document.createElement('div');
-    hdr.className = 'suggestion-header';
-    hdr.textContent = label;
-    return hdr;
+  function addPlace(name, where, onChoose) {
+    const button = document.createElement('button');
+    button.className = 'place-result';
+    button.innerHTML = `<span>${esc(name)}</span>`;
+    if (where && where !== name) button.innerHTML += `<span class="where">${esc(where)}</span>`;
+    button.addEventListener('click', onChoose);
+    searchResults.appendChild(button);
+  }
+
+  function showMessage(text) {
+    clearResults();
+    const p = document.createElement('p');
+    p.className = 'place-result';
+    p.textContent = text;
+    searchResults.appendChild(p);
   }
 
   function selectSuggestion(place) {
@@ -295,30 +301,31 @@ const UI = (() => {
 
   function showResults(results, field) {
     clearResults();
-    if (!results || !results.length) return;
+    if (!results || !results.length) { showMessage('No places found'); return; }
 
     for (const r of results) {
-      const div = document.createElement('div');
-      div.className = 'search-result-item';
-      div.innerHTML = `
-        <div class="search-result-name">${esc(r.name)}</div>
-        <div class="search-result-address">${esc(r.displayName)}</div>
-      `;
-      div.addEventListener('click', () => {
+      addPlace(r.name, r.displayName, () => {
         if (field === 'to') {
           inputTo.value = r.name;
           document.getElementById('btn-search-clear').classList.remove('hidden');
           SearchModule.saveRecent(r);
         } else {
-          inputFrom.value = r.name;
+          inputFrom.value = '';
+          setFromText(r.name);
           fromEditRow.classList.add('hidden');
         }
         inputTo.blur(); inputFrom.blur();
         closeSearch();
         if (onSelectResult) onSelectResult(field, r);
       });
-      searchResults.appendChild(div);
     }
+  }
+
+  /** Open the search box at the starting point, when we don't know where they are. */
+  function askForStart() {
+    searchDropdown.classList.remove('hidden');
+    fromEditRow.classList.remove('hidden');
+    inputFrom.focus();
   }
 
   function clearResults() { searchResults.innerHTML = ''; }
@@ -417,167 +424,101 @@ const UI = (() => {
     });
   }
 
-  // ── navigate button ──────────────────────────────────────────
-  function setupNavButton() {
-    btnStartNav.addEventListener('click', () => {
-      // Handled by app.js via toggleNavigation — button is wired there
-    });
-  }
-
-  function setupEndNav() {
-    document.getElementById('btn-end-nav').addEventListener('click', () => {
-      // Trigger the same stop nav action as the Go button when active
-      if (btnStartNav) btnStartNav.click();
-    });
-  }
-
-  // ── navigation mode UI ───────────────────────────────────────
-  function startNavMode(firstStep) {
-    navBar.classList.remove('hidden');
-    document.getElementById('search-bar').style.display = 'none';
-    btnStartNav.textContent = 'Stop';
-    btnStartNav.classList.add('navigating');
-    if (firstStep) updateNavTurn(firstStep);
-    snapTo(0); // collapse sheet to peek during nav
-  }
-
-  function stopNavMode() {
-    navBar.classList.add('hidden');
-    document.getElementById('search-bar').style.display = '';
-    btnStartNav.textContent = 'Go';
-    btnStartNav.classList.remove('navigating');
-  }
-
-  function updateNavTurn(step) {
-    if (!step) return;
-    navTurnIcon.textContent        = step.icon || '⬆️';
-    navTurnDistance.textContent    = step.distance || '';
-    navTurnInstruction.textContent = step.instruction || '';
-  }
-
   // ── settings ─────────────────────────────────────────────────
   function setupSettings() {
-    const overlay  = document.getElementById('settings-overlay');
-    const panel    = document.getElementById('settings-panel');
-    const btnOpen  = document.getElementById('btn-settings');
-    const btnClose = document.getElementById('btn-settings-close');
-
-    const open  = () => { overlay.classList.remove('hidden'); panel.classList.remove('hidden'); };
-    const close = () => { overlay.classList.add('hidden');    panel.classList.add('hidden'); };
-
-    btnOpen.addEventListener('click', open);
-    btnClose.addEventListener('click', close);
-    overlay.addEventListener('click', close);
+    const dialog = document.getElementById('settings');
+    document.getElementById('btn-settings').addEventListener('click', () => dialog.showModal());
+    document.getElementById('btn-settings-close').addEventListener('click', () => dialog.close());
+    dialog.addEventListener('click', (e) => { // outside the box
+      const r = dialog.getBoundingClientRect();
+      if (e.target === dialog && (e.clientX < r.left || e.clientX > r.right || e.clientY < r.top || e.clientY > r.bottom)) dialog.close();
+    });
 
     // Units
-    const btnMi = document.getElementById('btn-unit-mi');
-    const btnKm = document.getElementById('btn-unit-km');
     const saved = localStorage.getItem('wm-units') || 'mi';
-    if (saved === 'km') { btnKm.classList.add('active'); btnMi.classList.remove('active'); Utils.setUnits('km'); }
-
-    btnMi.addEventListener('click', () => {
-      btnMi.classList.add('active'); btnKm.classList.remove('active');
-      localStorage.setItem('wm-units', 'mi'); Utils.setUnits('mi');
-      if (_refreshDisplay) _refreshDisplay();
-    });
-    btnKm.addEventListener('click', () => {
-      btnKm.classList.add('active'); btnMi.classList.remove('active');
-      localStorage.setItem('wm-units', 'km'); Utils.setUnits('km');
-      if (_refreshDisplay) _refreshDisplay();
-    });
-
-    // Manual origin
-    document.getElementById('btn-set-location').addEventListener('click', async () => {
-      const input = document.getElementById('menu-location-input');
-      const query = input.value.trim();
-      if (!query) return;
-      try {
-        const results = await SearchModule.geocode(query);
-        if (!results.length) { toast('Location not found', 'error'); return; }
-        if (onSelectResult) onSelectResult('from', results[0]);
-        input.value = '';
-        close();
-        toast(`Origin: ${results[0].name}`, 'info', 2000);
-      } catch { toast('Could not find location', 'error'); }
-    });
-
-    document.getElementById('menu-location-input').addEventListener('keydown', (e) => {
-      if (e.key === 'Enter') document.getElementById('btn-set-location').click();
-    });
-
-    // Home / Work saved places
-    ['home', 'work'].forEach((key) => {
-      const label = key.charAt(0).toUpperCase() + key.slice(1);
-      const inputEl      = document.getElementById(`${key}-input`);
-      const btnSet       = document.getElementById(`btn-set-${key}`);
-      const btnClear     = document.getElementById(`btn-clear-${key}`);
-      const nameEl       = document.getElementById(`${key}-name`);
-      const placeholderEl = document.getElementById(`${key}-placeholder`);
-
-      function refreshSavedUI() {
-        const saved = SearchModule.getSavedPlace(key);
-        if (saved) {
-          nameEl.textContent = saved.name;
-          nameEl.classList.remove('hidden');
-          if (placeholderEl) placeholderEl.classList.add('hidden');
-          btnClear.classList.remove('hidden');
-        } else {
-          nameEl.classList.add('hidden');
-          if (placeholderEl) placeholderEl.classList.remove('hidden');
-          btnClear.classList.add('hidden');
-        }
-      }
-      refreshSavedUI();
-
-      async function doSet() {
-        const query = inputEl.value.trim();
-        if (!query) return;
-        try {
-          const results = await SearchModule.geocode(query);
-          if (!results.length) { toast(`${label} not found`, 'error'); return; }
-          SearchModule.setSavedPlace(key, results[0]);
-          inputEl.value = '';
-          refreshSavedUI();
-          toast(`${label} saved: ${results[0].name}`, 'info', 2000);
-        } catch { toast(`Could not find ${label}`, 'error'); }
-      }
-
-      btnSet.addEventListener('click', doSet);
-      inputEl.addEventListener('keydown', (e) => { if (e.key === 'Enter') doSet(); });
-      btnClear.addEventListener('click', () => {
-        SearchModule.deleteSavedPlace(key);
-        refreshSavedUI();
+    Utils.setUnits(saved);
+    dialog.querySelectorAll('[name="units"]').forEach((radio) => {
+      radio.checked = radio.value === saved;
+      radio.addEventListener('change', () => {
+        localStorage.setItem('wm-units', radio.value);
+        Utils.setUnits(radio.value);
+        if (_refreshDisplay) _refreshDisplay();
       });
     });
 
-    // Clear recents
-    document.getElementById('btn-clear-recents').addEventListener('click', () => {
-      SearchModule.clearRecents();
-      toast('Recent destinations cleared', 'info', 2000);
+    // Home and work
+    dialog.querySelectorAll('.place').forEach((form) => {
+      const key = form.dataset.place;
+      const input = form.querySelector('input');
+
+      function show() {
+        const place = SearchModule.getSavedPlace(key);
+        form.classList.toggle('saved', !!place);
+        input.readOnly = !!place;
+        input.value = place ? place.name : '';
+      }
+
+      input.addEventListener('input', () => input.setCustomValidity(''));
+      form.addEventListener('submit', async (e) => {
+        e.preventDefault();
+        const query = input.value.trim();
+        if (!query || input.readOnly) return;
+        const results = await SearchModule.geocode(query).catch(() => []);
+        if (!results.length) {
+          input.setCustomValidity('Couldn’t find that place');
+          input.reportValidity();
+          return;
+        }
+        SearchModule.setSavedPlace(key, results[0]);
+        show();
+      });
+      form.querySelector('.remove').addEventListener('click', () => {
+        SearchModule.deleteSavedPlace(key);
+        show();
+        input.focus();
+      });
+      show();
     });
 
-    document.getElementById('btn-clear-cache').addEventListener('click', async () => {
+    const btnRecents = document.getElementById('btn-clear-recents');
+    btnRecents.addEventListener('click', () => {
+      SearchModule.clearRecents();
+      btnRecents.textContent = 'Recent places cleared';
+    });
+
+    document.getElementById('btn-reload').addEventListener('click', async () => {
       if ('caches' in window) { const k = await caches.keys(); await Promise.all(k.map(c => caches.delete(c))); }
       if (navigator.serviceWorker) { const r = await navigator.serviceWorker.getRegistrations(); await Promise.all(r.map(s => s.unregister())); }
-      location.reload(true);
+      location.reload();
     });
   }
 
   // ── route panel ──────────────────────────────────────────────
   function showRoutePanel() {
     closeSearch();
+    emptyPanel();
+    weatherDelta.textContent = 'Finding a route…';
+    welcome.classList.add('hidden');
     snapTo(1); // open to half automatically
   }
 
   function hideRoutePanel() {
     snapTo(-1);
-    routeEta.textContent      = '';
-    routeDistance.textContent = '';
-    weatherDelta.className    = '';
-    weatherDelta.textContent  = '';
+    emptyPanel();
+    showWelcome(true);
+  }
+
+  function emptyPanel() {
+    updateRouteInfo({});
+    openMaps.classList.add('hidden');
     renderDepartures({ slots: [], best: null });
-    weatherTimeline.innerHTML = '';
-    directionsList.innerHTML  = '';
+    renderWeather([]);
+    renderDirections([]);
+  }
+
+  function setMapsLink(url) {
+    openMaps.href = url;
+    openMaps.classList.remove('hidden');
   }
 
   function updateRouteInfo({ eta, distance, delta, deltaClass }) {
@@ -592,59 +533,37 @@ const UI = (() => {
     }
   }
 
-  function renderWeatherTimeline(points) {
-    weatherTimeline.innerHTML = '';
-    for (const pt of points) {
-      const div = document.createElement('div');
-      div.className = `timeline-point ${pt.cssClass || 'clear'}`;
-      div.innerHTML = `<span class="tl-icon">${pt.icon}</span><span class="tl-time">${pt.time}</span><span class="tl-label">${pt.label}</span>`;
-      weatherTimeline.appendChild(div);
-    }
+  function renderWeather(points) {
+    weatherList.classList.toggle('hidden', points.length === 0);
+    weatherList.innerHTML = points.map((pt) => `
+      <li class="${pt.cssClass}">
+        ${Icons.svg(pt.icon)}
+        <span class="label">${pt.label}</span>
+        <span class="time">${pt.time}</span>
+        <span class="temp">${pt.temp}</span>
+      </li>`).join('');
   }
 
   function renderDirections(steps) {
-    directionsList.innerHTML = '';
-    for (const step of steps) {
-      const div = document.createElement('div');
-      div.className = 'direction-step';
-      div.innerHTML = `
-        <span class="step-icon">${step.icon}</span>
-        <div class="step-text">${esc(step.instruction)}${step.weather ? `<div class="step-weather">${step.weather}</div>` : ''}</div>
-        <span class="step-dist">${step.distance}</span>
-      `;
-      directionsList.appendChild(div);
-    }
-  }
-
-  // ── loading ──────────────────────────────────────────────────
-  function showLoading() {
-    let el = document.getElementById('route-loading-text');
-    if (!el) {
-      el = document.createElement('div');
-      el.id = 'route-loading-text';
-      const peek = document.getElementById('sheet-peek');
-      peek.parentNode.insertBefore(el, peek.nextSibling);
-    }
-    el.textContent = 'Computing route…';
-    el.classList.remove('hidden');
-  }
-
-  function hideLoading() {
-    const el = document.getElementById('route-loading-text');
-    if (el) el.classList.add('hidden');
+    document.getElementById('directions').classList.toggle('hidden', steps.length === 0);
+    directionsList.innerHTML = steps.map((step) => `
+      <li>
+        <span>${esc(step.instruction)}${step.weather ? `<small class="${step.weather.cssClass}">${step.weather.label}</small>` : ''}</span>
+        <span class="dist">${step.distance}</span>
+      </li>`).join('');
   }
 
   // ── toast ────────────────────────────────────────────────────
-  function toast(msg, type = 'info', duration = 4000) {
+  function toast(msg, duration = 4000) {
     const el = document.createElement('div');
-    el.className = `toast ${type}`;
+    el.className = 'toast';
     el.textContent = msg;
     document.getElementById('toast-container').appendChild(el);
-    setTimeout(() => { el.style.opacity = '0'; el.style.transition = 'opacity 0.3s'; setTimeout(() => el.remove(), 300); }, duration);
+    setTimeout(() => { el.style.opacity = '0'; setTimeout(() => el.remove(), 300); }, duration);
   }
 
   // ── text helpers ─────────────────────────────────────────────
-  function setFromText(text) { if (fromLabel) fromLabel.textContent = text || 'Current location'; }
+  function setFromText(text) { if (fromLabel) fromLabel.textContent = text || 'a place you choose'; }
   function setToText(text)   { if (inputTo)   { inputTo.value = text || ''; document.getElementById('btn-search-clear').classList.toggle('hidden', !text); } }
   function setRefreshDisplay(fn) { _refreshDisplay = fn; }
   function esc(s) { const d = document.createElement('div'); d.textContent = s; return d.innerHTML; }
@@ -653,14 +572,11 @@ const UI = (() => {
     init,
     showRoutePanel, hideRoutePanel,
     updateRouteInfo,
-    renderWeatherTimeline, renderDirections, renderDepartures, markDeparture, coveredArea,
-    showLoading, hideLoading,
+    renderWeather, renderDirections, renderDepartures, markDeparture, coveredArea,
+    setMapsLink, showWelcome, askForStart,
     toast,
     setFromText, setToText,
-    getDepartureTime, setDepartureNow,
-    snapTo,
+    getDepartureTime,
     setRefreshDisplay,
-    startNavMode, stopNavMode, updateNavTurn,
-    SNAP_COLLAPSED, SNAP_HALF, SNAP_FULL,
   };
 })();

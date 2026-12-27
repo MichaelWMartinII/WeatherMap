@@ -2,208 +2,153 @@
 <html lang="en">
 <head>
   <meta charset="UTF-8">
-  <meta name="viewport" content="width=device-width, initial-scale=1.0, user-scalable=no, viewport-fit=cover">
+  <meta name="viewport" content="width=device-width, initial-scale=1.0, viewport-fit=cover">
+  <meta name="description" content="See the weather you'll drive through, and when to leave.">
   <meta name="apple-mobile-web-app-capable" content="yes">
   <meta name="apple-mobile-web-app-status-bar-style" content="black-translucent">
-  <meta name="theme-color" content="#0f1923">
+  <meta name="theme-color" content="#000000">
   <title>WeatherMap</title>
   <link rel="manifest" href="manifest.json">
+  <link rel="icon" href="icons/icon-192.png">
   <link rel="apple-touch-icon" href="icons/icon-192.png">
+  <link rel="preload" href="fonts/stix-two-text.woff2" as="font" type="font/woff2" crossorigin>
   <link rel="stylesheet" href="https://unpkg.com/leaflet@1.9.4/dist/leaflet.css">
-  <link rel="stylesheet" href="css/main.css?v=6">
+  <link rel="stylesheet" href="css/main.css?v=7">
 </head>
 <body>
 
-  <!-- Map -->
   <div id="map"></div>
 
-  <!-- ── Navigation mode bar (top) ── -->
-  <div id="nav-bar" class="hidden">
-    <div id="nav-turn-icon"></div>
-    <div id="nav-turn-info">
-      <div id="nav-turn-distance"></div>
-      <div id="nav-turn-instruction"></div>
+  <!-- Search and map controls -->
+  <div id="top">
+    <div id="search-bar">
+      <input id="input-to" type="text" placeholder="Where to?" aria-label="Destination" autocomplete="off" spellcheck="false">
+      <button id="btn-search-clear" class="icon-btn hidden" aria-label="Clear destination"><svg class="icon" viewBox="0 0 24 24" aria-hidden="true"><path d="M6 6l12 12M18 6L6 18"/></svg></button>
+      <button id="btn-locate" class="icon-btn" aria-label="Go to my location"><svg class="icon" viewBox="0 0 24 24" aria-hidden="true"><circle cx="12" cy="12" r="6"/><path d="M12 2v4M12 18v4M2 12h4M18 12h4"/></svg></button>
+      <button id="btn-radar" class="icon-btn" aria-label="Radar" aria-pressed="false"><svg class="icon" viewBox="0 0 24 24" aria-hidden="true"><path d="M12 3a9 9 0 1 0 9 9M12 7.5a4.5 4.5 0 1 0 4.5 4.5M12 12l6-6"/></svg></button>
+      <button id="btn-share" class="icon-btn" aria-label="Share my live location" aria-pressed="false"><svg class="icon" viewBox="0 0 24 24" aria-hidden="true"><path d="M12 15V3M8 7l4-4 4 4M5 12v8h14v-8"/></svg></button>
+      <button id="btn-settings" class="icon-btn" aria-label="Settings"><svg class="icon" viewBox="0 0 24 24" aria-hidden="true"><path d="M4 7h9M19 7h1M4 17h1M11 17h9"/><circle cx="16" cy="7" r="2.5"/><circle cx="8" cy="17" r="2.5"/></svg></button>
     </div>
-    <button id="btn-end-nav" aria-label="End navigation">✕</button>
-  </div>
 
-  <!-- ── Search bar (top) ── -->
-  <div id="search-bar">
-    <div id="search-input-wrap">
-      <svg class="search-icon" width="16" height="16" viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round">
-        <circle cx="7" cy="7" r="5"/><line x1="11" y1="11" x2="14.5" y2="14.5"/>
-      </svg>
-      <input id="input-to" type="text" placeholder="Where to?" autocomplete="off" spellcheck="false">
-      <button id="btn-search-clear" class="hidden">&times;</button>
+    <div id="search-dropdown" class="hidden">
+      <div id="from-row">
+        <span>From <span id="from-label">your location</span></span>
+        <button id="btn-change-from" class="text-btn">Change</button>
+      </div>
+      <div id="from-edit-row" class="hidden">
+        <input id="input-from" type="text" placeholder="Where are you starting from?" aria-label="Starting point" autocomplete="off">
+      </div>
+      <div id="search-results"></div>
     </div>
-    <button id="btn-locate" class="icon-btn" aria-label="My location">
-      <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round">
-        <circle cx="12" cy="12" r="4"/>
-        <line x1="12" y1="2" x2="12" y2="6"/><line x1="12" y1="18" x2="12" y2="22"/>
-        <line x1="2" y1="12" x2="6" y2="12"/><line x1="18" y1="12" x2="22" y2="12"/>
-      </svg>
-    </button>
-    <button id="btn-radar" class="icon-btn" aria-label="Radar">
-      <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round">
-        <path d="M12 2a10 10 0 1 0 10 10"/><path d="M12 6a6 6 0 1 0 6 6"/>
-        <circle cx="12" cy="12" r="2"/><line x1="12" y1="2" x2="12" y2="6"/>
-      </svg>
-    </button>
-    <button id="btn-share" class="icon-btn" aria-label="Share location">
-      <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">
-        <circle cx="18" cy="5" r="3"/><circle cx="6" cy="12" r="3"/><circle cx="18" cy="19" r="3"/>
-        <line x1="8.59" y1="13.51" x2="15.42" y2="17.49"/><line x1="15.41" y1="6.51" x2="8.59" y2="10.49"/>
-      </svg>
-    </button>
-    <button id="btn-settings" class="icon-btn" aria-label="Settings">
-      <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round">
-        <circle cx="12" cy="12" r="3"/>
-        <path d="M19.4 15a1.65 1.65 0 0 0 .33 1.82l.06.06a2 2 0 0 1-2.83 2.83l-.06-.06a1.65 1.65 0 0 0-1.82-.33 1.65 1.65 0 0 0-1 1.51V21a2 2 0 0 1-4 0v-.09A1.65 1.65 0 0 0 9 19.4a1.65 1.65 0 0 0-1.82.33l-.06-.06a2 2 0 0 1-2.83-2.83l.06-.06A1.65 1.65 0 0 0 4.68 15a1.65 1.65 0 0 0-1.51-1H3a2 2 0 0 1 0-4h.09A1.65 1.65 0 0 0 4.6 9a1.65 1.65 0 0 0-.33-1.82l-.06-.06a2 2 0 0 1 2.83-2.83l.06.06A1.65 1.65 0 0 0 9 4.68a1.65 1.65 0 0 0 1-1.51V3a2 2 0 0 1 4 0v.09a1.65 1.65 0 0 0 1 1.51 1.65 1.65 0 0 0 1.82-.33l.06-.06a2 2 0 0 1 2.83 2.83l-.06.06A1.65 1.65 0 0 0 19.4 9a1.65 1.65 0 0 0 1.51 1H21a2 2 0 0 1 0 4h-.09a1.65 1.65 0 0 0-1.51 1z"/>
-      </svg>
-    </button>
-  </div>
 
-  <!-- ── Live tracking banner ── -->
-  <div id="tracking-banner" class="hidden">
-    <span id="tracking-pulse"></span>
-    <span id="tracking-label">Viewing live location</span>
-    <button id="btn-stop-tracking">&times;</button>
-  </div>
-
-  <!-- ── Search dropdown ── -->
-  <div id="search-dropdown" class="hidden">
-    <div id="from-row">
-      <svg width="10" height="10" viewBox="0 0 10 10" fill="var(--blue)"><circle cx="5" cy="5" r="4"/></svg>
-      <span id="from-label">Current location</span>
-      <button id="btn-change-from">Change</button>
+    <div id="tracking-banner" class="hidden">
+      <span id="tracking-label">Live location</span>
+      <button id="btn-stop-tracking" class="text-btn">Stop following</button>
     </div>
-    <div id="from-edit-row" class="hidden">
-      <input id="input-from" type="text" placeholder="Starting point" autocomplete="off" spellcheck="false">
+
+    <div id="radar-controls" class="hidden">
+      <button id="radar-play-pause" class="icon-btn" aria-label="Play radar">
+        <svg class="icon play" viewBox="0 0 24 24" aria-hidden="true"><path d="M7 4l12 8-12 8z"/></svg>
+        <svg class="icon pause" viewBox="0 0 24 24" aria-hidden="true"><path d="M8 4v16M16 4v16"/></svg>
+      </button>
+      <input id="radar-slider" type="range" min="0" max="0" value="0" aria-label="Radar time">
+      <span id="radar-time"></span>
     </div>
-    <div id="search-results"></div>
   </div>
 
-  <!-- ── Radar controls ── -->
-  <div id="radar-controls" class="hidden">
-    <button id="radar-play-pause" aria-label="Play/Pause">
-      <svg id="radar-icon-play" width="12" height="12" viewBox="0 0 12 12" fill="currentColor"><polygon points="3,1 11,6 3,11"/></svg>
-      <svg id="radar-icon-pause" width="12" height="12" viewBox="0 0 12 12" fill="currentColor" class="hidden"><rect x="2" y="1" width="3" height="10"/><rect x="7" y="1" width="3" height="10"/></svg>
-    </button>
-    <input id="radar-slider" type="range" min="0" max="0" value="0">
-    <span id="radar-time"></span>
+  <!-- Shown until there's a route -->
+  <div id="welcome" class="panel">
+    <a class="mark" href="https://michaelwmartinjr.com" aria-label="Michael Martin, home"><svg viewBox="-3 2 214 76" aria-hidden="true"><path d="M0 40L20.0 40.0L21.4 39.2L22.8 36.9L24.2 33.4L25.6 28.9L27.0 24.0L28.4 19.1L29.8 14.6L31.2 11.1L32.6 8.8L34.0 8.0L35.4 8.8L36.8 11.1L38.2 14.6L39.6 19.1L41.0 24.0L42.4 28.9L43.8 33.4L45.2 36.9L46.6 39.2L48.0 40.0L49.4 39.2L50.8 36.9L52.2 33.4L53.6 28.9L55.0 24.0L56.4 19.1L57.8 14.6L59.2 11.1L60.6 8.8L62.0 8.0L63.4 8.8L64.8 11.1L66.2 14.6L67.6 19.1L69.0 24.0L70.4 28.9L71.8 33.4L73.2 36.9L74.6 39.2L76.0 40.0L77.4 40.8L78.8 43.1L80.2 46.6L81.6 51.1L83.0 56.0L84.4 60.9L85.8 65.4L87.2 68.9L88.6 71.2L90.0 72.0L91.4 71.2L92.8 68.9L94.2 65.4L95.6 60.9L97.0 56.0L98.4 51.1L99.8 46.6L101.2 43.1L102.6 40.8L104.0 40.0L105.4 40.8L106.8 43.1L108.2 46.6L109.6 51.1L111.0 56.0L112.4 60.9L113.8 65.4L115.2 68.9L116.6 71.2L118.0 72.0L119.4 71.2L120.8 68.9L122.2 65.4L123.6 60.9L125.0 56.0L126.4 51.1L127.8 46.6L129.2 43.1L130.6 40.8L132.0 40.0L133.4 39.2L134.8 36.9L136.2 33.4L137.6 28.9L139.0 24.0L140.4 19.1L141.8 14.6L143.2 11.1L144.6 8.8L146.0 8.0L147.4 8.8L148.8 11.1L150.2 14.6L151.6 19.1L153.0 24.0L154.4 28.9L155.8 33.4L157.2 36.9L158.6 39.2L160.0 40.0L161.4 39.2L162.8 36.9L164.2 33.4L165.6 28.9L167.0 24.0L168.4 19.1L169.8 14.6L171.2 11.1L172.6 8.8L174.0 8.0L175.4 8.8L176.8 11.1L178.2 14.6L179.6 19.1L181.0 24.0L182.4 28.9L183.8 33.4L185.2 36.9L186.6 39.2L188.0 40.0L208 40"/></svg></a>
+    <h1>See the weather you’ll drive through, and when to leave.</h1>
+    <button id="btn-sample" class="text-btn">Try Reno to Sacramento</button>
   </div>
 
-  <!-- ── Bottom sheet ── -->
-  <div id="sheet" class="hidden">
-    <div id="sheet-handle"><div id="sheet-handle-bar"></div></div>
-
+  <!-- The route -->
+  <div id="sheet" class="panel hidden">
+    <div id="sheet-handle"></div>
     <div id="sheet-content">
-      <!-- Compact peek: always visible when sheet is up -->
       <div id="sheet-peek">
-        <div id="route-summary">
+        <div>
           <span id="route-eta"></span>
           <span id="route-distance"></span>
         </div>
-        <div id="sheet-peek-actions">
-          <button id="btn-start-nav" class="nav-btn">Go</button>
-          <button id="btn-clear-route" class="clear-btn" aria-label="Clear">✕</button>
+        <a id="open-maps" class="primary" target="_blank" rel="noopener">Open in Maps</a>
+        <button id="btn-clear-route" class="icon-btn" aria-label="Clear route"><svg class="icon" viewBox="0 0 24 24" aria-hidden="true"><path d="M6 6l12 12M18 6L6 18"/></svg></button>
+      </div>
+      <p id="weather-delta" role="status"></p>
+
+      <div id="leave-when" class="hidden">
+        <button id="leave-advice"></button>
+        <div id="leave-chart">
+          <div id="leave-bars"></div>
+          <input id="leave-slider" type="range" min="0" max="23" value="0" aria-label="Departure time">
         </div>
+        <div id="leave-hours"></div>
       </div>
 
-      <div id="weather-delta"></div>
-
-      <!-- Expanded content -->
-      <div id="sheet-body">
-        <div id="leave-when" class="hidden">
-          <button id="leave-advice"></button>
-          <div id="leave-chart">
-            <div id="leave-bars"></div>
-            <input id="leave-slider" type="range" min="0" max="23" value="0" aria-label="Departure time">
-          </div>
-          <div id="leave-hours"></div>
-        </div>
-
-        <div id="departure-row">
-          <label for="departure-time">Depart</label>
-          <input id="departure-time" type="datetime-local">
-          <button id="btn-depart-now">Now</button>
-        </div>
-
-        <div id="weather-timeline"></div>
-
-        <div id="directions-header">Turn-by-turn</div>
-        <div id="directions-list"></div>
+      <div id="departure-row">
+        <label for="departure-time">Leave</label>
+        <input id="departure-time" type="datetime-local">
+        <button id="btn-depart-now" class="text-btn">Now</button>
       </div>
+
+      <ol id="weather-list"></ol>
+
+      <details id="directions">
+        <summary>Directions</summary>
+        <ol id="directions-list"></ol>
+      </details>
     </div>
   </div>
 
-  <!-- ── Settings ── -->
-  <div id="settings-overlay" class="hidden"></div>
-  <div id="settings-panel" class="hidden">
-    <div id="settings-header">
-      <span>Settings</span>
-      <button id="btn-settings-close">&times;</button>
-    </div>
-    <div class="settings-section">
-      <div class="settings-label">Units</div>
-      <div class="btn-group">
-        <button id="btn-unit-mi" class="unit-btn active">Miles</button>
-        <button id="btn-unit-km" class="unit-btn">Kilometers</button>
-      </div>
-    </div>
-    <div class="settings-section">
-      <div class="settings-label">Saved Places</div>
-      <div class="saved-place-setting">
-        <div class="saved-place-setting-row">
-          <span class="saved-place-setting-icon">🏠</span>
-          <span class="saved-place-setting-name hidden" id="home-name"></span>
-          <span class="saved-place-setting-placeholder" id="home-placeholder">Home</span>
-          <button id="btn-clear-home" class="saved-place-clear-btn hidden">&times;</button>
-        </div>
-        <div class="settings-row">
-          <input id="home-input" type="text" placeholder="Address or place name" autocomplete="off">
-          <button id="btn-set-home">Set</button>
-        </div>
-      </div>
-      <div class="saved-place-setting">
-        <div class="saved-place-setting-row">
-          <span class="saved-place-setting-icon">💼</span>
-          <span class="saved-place-setting-name hidden" id="work-name"></span>
-          <span class="saved-place-setting-placeholder" id="work-placeholder">Work</span>
-          <button id="btn-clear-work" class="saved-place-clear-btn hidden">&times;</button>
-        </div>
-        <div class="settings-row">
-          <input id="work-input" type="text" placeholder="Address or place name" autocomplete="off">
-          <button id="btn-set-work">Set</button>
-        </div>
-      </div>
-    </div>
-    <div class="settings-section">
-      <div class="settings-label">Set origin manually</div>
-      <div class="settings-row">
-        <input id="menu-location-input" type="text" placeholder="City, address, or zip">
-        <button id="btn-set-location">Set</button>
-      </div>
-    </div>
-    <button id="btn-clear-recents" class="danger-btn" style="background:rgba(74,158,255,0.1);color:var(--blue)">Clear Recent Destinations</button>
-    <button id="btn-clear-cache" class="danger-btn">Clear Cache &amp; Reload</button>
-  </div>
+  <dialog id="settings" aria-labelledby="settings-title">
+    <header>
+      <h2 id="settings-title">Settings</h2>
+      <button id="btn-settings-close" class="icon-btn" aria-label="Close settings"><svg class="icon" viewBox="0 0 24 24" aria-hidden="true"><path d="M6 6l12 12M18 6L6 18"/></svg></button>
+    </header>
 
-  <!-- Toast -->
-  <div id="toast-container"></div>
+    <fieldset id="units">
+      <legend>Units</legend>
+      <label><input type="radio" name="units" value="mi" checked> Miles, °F</label>
+      <label><input type="radio" name="units" value="km"> Kilometers, °C</label>
+    </fieldset>
+
+    <form class="place" data-place="home">
+      <label for="home-input">Home</label>
+      <input id="home-input" type="text" placeholder="Address or place" autocomplete="off">
+      <button class="text-btn save">Save</button>
+      <button type="button" class="text-btn remove">Remove</button>
+    </form>
+    <form class="place" data-place="work">
+      <label for="work-input">Work</label>
+      <input id="work-input" type="text" placeholder="Address or place" autocomplete="off">
+      <button class="text-btn save">Save</button>
+      <button type="button" class="text-btn remove">Remove</button>
+    </form>
+
+    <div class="actions">
+      <button id="btn-clear-recents" class="text-btn">Clear recent places</button>
+      <button id="btn-reload" class="text-btn">Get the latest version</button>
+    </div>
+
+    <a class="mark" href="https://michaelwmartinjr.com" aria-label="Michael Martin, home"><svg viewBox="-3 2 214 76" aria-hidden="true"><path d="M0 40L20.0 40.0L21.4 39.2L22.8 36.9L24.2 33.4L25.6 28.9L27.0 24.0L28.4 19.1L29.8 14.6L31.2 11.1L32.6 8.8L34.0 8.0L35.4 8.8L36.8 11.1L38.2 14.6L39.6 19.1L41.0 24.0L42.4 28.9L43.8 33.4L45.2 36.9L46.6 39.2L48.0 40.0L49.4 39.2L50.8 36.9L52.2 33.4L53.6 28.9L55.0 24.0L56.4 19.1L57.8 14.6L59.2 11.1L60.6 8.8L62.0 8.0L63.4 8.8L64.8 11.1L66.2 14.6L67.6 19.1L69.0 24.0L70.4 28.9L71.8 33.4L73.2 36.9L74.6 39.2L76.0 40.0L77.4 40.8L78.8 43.1L80.2 46.6L81.6 51.1L83.0 56.0L84.4 60.9L85.8 65.4L87.2 68.9L88.6 71.2L90.0 72.0L91.4 71.2L92.8 68.9L94.2 65.4L95.6 60.9L97.0 56.0L98.4 51.1L99.8 46.6L101.2 43.1L102.6 40.8L104.0 40.0L105.4 40.8L106.8 43.1L108.2 46.6L109.6 51.1L111.0 56.0L112.4 60.9L113.8 65.4L115.2 68.9L116.6 71.2L118.0 72.0L119.4 71.2L120.8 68.9L122.2 65.4L123.6 60.9L125.0 56.0L126.4 51.1L127.8 46.6L129.2 43.1L130.6 40.8L132.0 40.0L133.4 39.2L134.8 36.9L136.2 33.4L137.6 28.9L139.0 24.0L140.4 19.1L141.8 14.6L143.2 11.1L144.6 8.8L146.0 8.0L147.4 8.8L148.8 11.1L150.2 14.6L151.6 19.1L153.0 24.0L154.4 28.9L155.8 33.4L157.2 36.9L158.6 39.2L160.0 40.0L161.4 39.2L162.8 36.9L164.2 33.4L165.6 28.9L167.0 24.0L168.4 19.1L169.8 14.6L171.2 11.1L172.6 8.8L174.0 8.0L175.4 8.8L176.8 11.1L178.2 14.6L179.6 19.1L181.0 24.0L182.4 28.9L183.8 33.4L185.2 36.9L186.6 39.2L188.0 40.0L208 40"/></svg></a>
+  </dialog>
+
+  <div id="toast-container" role="status"></div>
 
   <script src="https://unpkg.com/leaflet@1.9.4/dist/leaflet.js"></script>
-  <script src="js/utils.js?v=6"></script>
-  <script src="js/geo.js?v=6"></script>
-  <script src="js/map.js?v=6"></script>
-  <script src="js/search.js?v=6"></script>
-  <script src="js/routing.js?v=6"></script>
-  <script src="js/weather.js?v=6"></script>
-  <script src="js/route-weather.js?v=6"></script>
-  <script src="js/eta.js?v=6"></script>
-  <script src="js/radar.js?v=6"></script>
-  <script src="js/ui.js?v=6"></script>
-  <script src="js/share.js?v=6"></script>
-  <script src="js/app.js?v=6"></script>
+  <script src="js/icons.js?v=7"></script>
+  <script src="js/utils.js?v=7"></script>
+  <script src="js/geo.js?v=7"></script>
+  <script src="js/map.js?v=7"></script>
+  <script src="js/search.js?v=7"></script>
+  <script src="js/routing.js?v=7"></script>
+  <script src="js/weather.js?v=7"></script>
+  <script src="js/route-weather.js?v=7"></script>
+  <script src="js/eta.js?v=7"></script>
+  <script src="js/radar.js?v=7"></script>
+  <script src="js/ui.js?v=7"></script>
+  <script src="js/share.js?v=7"></script>
+  <script src="js/app.js?v=7"></script>
 </body>
 </html>

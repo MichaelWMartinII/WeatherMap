@@ -12,20 +12,15 @@ const App = (() => {
     forecastAt: 0,
     routeWeather: null,  // the plan for the chosen departure time
     departureTime: new Date(),
-    navigating: false,
     hasGps: false,
   };
 
   const FORECAST_MAX_AGE_MS = 30 * 60 * 1000;
-  const NAV_RECALC_INTERVAL_MS = 60000; // recalculate ETA every 60s while navigating
-  let navRecalcTime = 0;
 
   async function init() {
     try {
-      console.log('[WM] init start');
       // 1. Init map
       const map = MapModule.init('map');
-      console.log('[WM] map ready');
 
       // 2. Init radar and show by default
       RadarModule.init(map);
@@ -38,12 +33,11 @@ const App = (() => {
         onDeparture: handleDepartureChange,
       });
       UI.setRefreshDisplay(refreshDisplay);
-      console.log('[WM] UI ready');
 
       // 4. Wire up top bar buttons
       document.getElementById('btn-radar').addEventListener('click', () => RadarModule.toggle());
       document.getElementById('btn-locate').addEventListener('click', handleLocate);
-      document.getElementById('btn-start-nav').addEventListener('click', toggleNavigation);
+      document.getElementById('btn-sample').addEventListener('click', showSample);
       document.getElementById('btn-share').addEventListener('click', handleShareToggle);
       document.getElementById('btn-stop-tracking').addEventListener('click', handleStopTracking);
 
@@ -55,16 +49,13 @@ const App = (() => {
         const pos = await GeoModule.getCurrentPosition();
         state.hasGps = true;
         GeoModule.showDot(map);
-        GeoModule.watchPosition(handleGpsUpdate);
-        state.origin = { lat: pos.lat, lng: pos.lng, name: 'Current location' };
-        UI.setFromText('Current location');
+        GeoModule.watchPosition();
+        state.origin = here(pos);
+        UI.setFromText('your location');
         MapModule.flyTo(pos.lat, pos.lng, 12);
-        console.log('[WM] GPS ok, origin set');
       } catch {
         state.hasGps = false;
-        document.getElementById('input-from').placeholder = 'Tap map or type address';
-        UI.toast('Tap the map to set your start and destination', 'info', 5000);
-        console.log('[WM] No GPS');
+        if (!state.origin) UI.setFromText('');
       }
 
       // 8. Check for incoming share link (?track=TOKEN)
@@ -78,10 +69,22 @@ const App = (() => {
       if ('serviceWorker' in navigator) {
         navigator.serviceWorker.register('sw.js').catch(() => {});
       }
-      console.log('[WM] init complete');
     } catch (err) {
       console.error('[WM] INIT FAILED:', err);
     }
+  }
+
+  function here(pos) {
+    return { lat: pos.lat, lng: pos.lng, name: 'Your location', isHere: true };
+  }
+
+  /** A winter drive over the Sierra, for anyone who wants to look before typing. */
+  async function showSample() {
+    state.origin = { lat: 39.5296, lng: -119.8138, name: 'Reno', isSample: true };
+    state.destination = { lat: 38.5816, lng: -121.4944, name: 'Sacramento' };
+    UI.setFromText('Reno');
+    UI.setToText('Sacramento');
+    await computeRoute();
   }
 
   async function handleLocate() {
@@ -90,8 +93,8 @@ const App = (() => {
       state.hasGps = true;
       const map = MapModule.getMap();
       GeoModule.showDot(map);
-      state.origin = { lat: pos.lat, lng: pos.lng, name: 'Current location' };
-      UI.setFromText('Current location');
+      state.origin = here(pos);
+      UI.setFromText('your location');
       MapModule.flyTo(pos.lat, pos.lng, 14);
 
       // If destination already set, auto-route
@@ -99,12 +102,11 @@ const App = (() => {
         await computeRoute();
       }
     } catch {
-      UI.toast('Could not get your location', 'error');
+      UI.toast('Couldn’t get your location');
     }
   }
 
   async function handleSearchResult(field, result) {
-    console.log('[WM] handleSearchResult', field, result.name, result.lat, result.lng);
     if (field === 'to') {
       state.destination = { lat: result.lat, lng: result.lng, name: result.name };
       MapModule.setDestMarker(result.lat, result.lng, result.name);
@@ -114,17 +116,15 @@ const App = (() => {
         if (state.hasGps) {
           try {
             const pos = await GeoModule.getCurrentPosition();
-            state.origin = { lat: pos.lat, lng: pos.lng, name: 'Current location' };
-            UI.setFromText('Current location');
+            state.origin = here(pos);
+            UI.setFromText('your location');
           } catch {
             state.hasGps = false;
           }
         }
         if (!state.origin) {
-          UI.toast('Tap the map or type a starting point in "From" to get a route', 'info', 5000);
           MapModule.flyTo(result.lat, result.lng, 13);
-          // Keep sheet at half so the user can see the map and destination marker
-          UI.snapTo(UI.SNAP_HALF);
+          UI.askForStart();
           return;
         }
       }
@@ -138,19 +138,17 @@ const App = (() => {
         await computeRoute();
       } else {
         MapModule.flyTo(result.lat, result.lng, 13);
-        UI.toast('Now enter a destination', 'info', 2000);
+        UI.toast('Now choose a destination');
       }
     }
   }
 
   async function computeRoute() {
-    console.log('[WM] computeRoute called, origin:', state.origin?.name, 'dest:', state.destination?.name);
     if (!state.origin || !state.destination) {
-      console.log('[WM] computeRoute aborted: missing', !state.origin ? 'origin' : 'destination');
       return;
     }
 
-    UI.showLoading();
+    UI.showRoutePanel();
     state.departureTime = UI.getDepartureTime();
 
     try {
@@ -158,17 +156,17 @@ const App = (() => {
       state.route = await RoutingModule.getRoute(state.origin, state.destination);
 
       // 2. Show on map immediately with base color
-      MapModule.drawRoute([{ coords: state.route.rawCoords, color: '#4a9eff' }]);
+      MapModule.drawRoute([{ coords: state.route.rawCoords, color: RouteWeather.COLORS.unknown }]);
       MapModule.setOriginMarker(state.origin.lat, state.origin.lng, state.origin.name);
       MapModule.setDestMarker(state.destination.lat, state.destination.lng, state.destination.name);
       MapModule.fitToRoute(state.route.rawCoords, UI.coveredArea());
 
       // 3. Show basic route info while weather loads
-      UI.showRoutePanel();
+      UI.setMapsLink(mapsLink());
       UI.updateRouteInfo({
         eta: Utils.formatDuration(state.route.duration),
         distance: Utils.formatDistance(state.route.distance),
-        delta: 'Checking weather...',
+        delta: 'Checking the weather…',
         deltaClass: 'clear',
       });
 
@@ -179,10 +177,23 @@ const App = (() => {
 
     } catch (err) {
       console.error('Route error:', err);
-      UI.toast(err.message || 'Could not compute route', 'error');
-    } finally {
-      UI.hideLoading();
+      state.route = null;
+      state.forecast = null;
+      MapModule.clearRoute();
+      UI.hideRoutePanel();
+      UI.toast('Couldn’t find a route between those places');
     }
+  }
+
+  /** The same trip in the phone's own maps app, which is better at giving directions. */
+  function mapsLink() {
+    const at = (p) => `${p.lat},${p.lng}`;
+    const from = state.origin.isHere ? '' : at(state.origin); // empty means wherever they are
+    const apple = /iPhone|iPad|Macintosh/.test(navigator.userAgent);
+    const params = apple
+      ? { ...(from && { saddr: from }), daddr: at(state.destination), dirflg: 'd' }
+      : { api: 1, ...(from && { origin: from }), destination: at(state.destination), travelmode: 'driving' };
+    return `${apple ? 'https://maps.apple.com/' : 'https://www.google.com/maps/dir/'}?${new URLSearchParams(params)}`;
   }
 
   /** Fetch the forecast if there's none or it's getting old. An old one beats nothing. */
@@ -215,14 +226,14 @@ const App = (() => {
         delta: plan ? 'No forecast for that time' : 'Weather unavailable',
         deltaClass: 'unknown',
       });
-      UI.renderWeatherTimeline([]);
+      UI.renderWeather([]);
       UI.renderDirections(ETAModule.formatRouteDisplay({ timeline: [] }, state.route).directionSteps);
     } else {
       const display = ETAModule.formatRouteDisplay(plan, state.route);
       MapModule.drawRoute(RouteWeather.colorSegments(state.route.rawCoords, plan.timeline));
       MapModule.drawBadges(ETAModule.mapBadges(plan.timeline));
       UI.updateRouteInfo(display);
-      UI.renderWeatherTimeline(display.timelinePoints);
+      UI.renderWeather(display.timelinePoints);
       UI.renderDirections(display.directionSteps);
     }
     UI.markDeparture(state.departureTime);
@@ -237,113 +248,14 @@ const App = (() => {
     if (state.forecastAt !== had) showPlan();
   }
 
-  // --- Side menu ---
-
-  function setupMenu() {
-    const menuEl = document.getElementById('side-menu');
-    const overlay = document.getElementById('menu-overlay');
-
-    document.getElementById('btn-menu').addEventListener('click', () => {
-      menuEl.classList.remove('closed');
-      overlay.classList.remove('hidden');
-    });
-
-    function closeMenu() {
-      menuEl.classList.add('closed');
-      overlay.classList.add('hidden');
-    }
-
-    document.getElementById('btn-menu-close').addEventListener('click', closeMenu);
-    overlay.addEventListener('click', closeMenu);
-
-    // --- Set location manually ---
-    document.getElementById('btn-set-location').addEventListener('click', async () => {
-      const input = document.getElementById('menu-location-input');
-      const query = input.value.trim();
-      if (!query) return;
-
-      try {
-        const results = await SearchModule.geocode(query);
-        if (results.length === 0) {
-          UI.toast('Location not found', 'error');
-          return;
-        }
-        const loc = results[0];
-        state.origin = { lat: loc.lat, lng: loc.lng, name: loc.name };
-        UI.setFromText(loc.name);
-        input.value = '';
-        closeMenu();
-        if (state.destination) {
-          await computeRoute();
-        } else {
-          MapModule.flyTo(loc.lat, loc.lng, 12);
-          UI.toast(`Location set to ${loc.name}`, 'info');
-        }
-      } catch {
-        UI.toast('Could not find location', 'error');
-      }
-    });
-
-    // Also allow Enter key in the location input
-    document.getElementById('menu-location-input').addEventListener('keydown', (e) => {
-      if (e.key === 'Enter') {
-        document.getElementById('btn-set-location').click();
-      }
-    });
-
-    // --- Units toggle ---
-    const btnMi = document.getElementById('btn-unit-mi');
-    const btnKm = document.getElementById('btn-unit-km');
-
-    // Load saved preference
-    const savedUnit = localStorage.getItem('wm-units') || 'mi';
-    if (savedUnit === 'km') {
-      btnKm.classList.add('active');
-      btnMi.classList.remove('active');
-      Utils.setUnits('km');
-    }
-
-    btnMi.addEventListener('click', () => {
-      btnMi.classList.add('active');
-      btnKm.classList.remove('active');
-      localStorage.setItem('wm-units', 'mi');
-      Utils.setUnits('mi');
-      refreshDisplay();
-    });
-
-    btnKm.addEventListener('click', () => {
-      btnKm.classList.add('active');
-      btnMi.classList.remove('active');
-      localStorage.setItem('wm-units', 'km');
-      Utils.setUnits('km');
-      refreshDisplay();
-    });
-
-    // --- Clear cache ---
-    document.getElementById('btn-clear-cache').addEventListener('click', async () => {
-      if ('caches' in window) {
-        const keys = await caches.keys();
-        await Promise.all(keys.map((k) => caches.delete(k)));
-      }
-      if (navigator.serviceWorker) {
-        const regs = await navigator.serviceWorker.getRegistrations();
-        await Promise.all(regs.map((r) => r.unregister()));
-      }
-      location.reload(true);
-    });
-  }
-
   function refreshDisplay() {
-    if (state.route && state.forecast) showPlan();
+    if (state.route) showPlan();
   }
 
   // --- Tap-on-map ---
 
   function setupMapTap(map) {
     map.on('click', async (e) => {
-      // Don't handle taps during navigation
-      if (state.navigating) return;
-
       const { lat, lng } = e.latlng;
       const coordName = `${lat.toFixed(4)}, ${lng.toFixed(4)}`;
 
@@ -358,7 +270,7 @@ const App = (() => {
         if (state.destination) {
           await computeRoute();
         } else {
-          UI.toast('Origin set — now tap your destination', 'info', 2000);
+          UI.toast('Now tap your destination');
         }
       } else {
         state.destination = { lat, lng, name: coordName };
@@ -381,105 +293,7 @@ const App = (() => {
     });
   }
 
-  function handleGpsUpdate(pos) {
-    if (!state.navigating) return;
-    MapModule.updateFollowPosition(pos.lat, pos.lng);
-    const now = Date.now();
-    if (now - navRecalcTime > NAV_RECALC_INTERVAL_MS) {
-      navRecalcTime = now;
-      recalculateRemainingETA(pos);
-    }
-  }
-
-  async function recalculateRemainingETA(pos) {
-    if (!state.route) return;
-
-    const coords = state.route.rawCoords;
-
-    // Find the nearest point on the route to current position
-    let nearestIdx = 0;
-    let minDist = Infinity;
-    for (let i = 0; i < coords.length; i++) {
-      const d = Utils.haversineDistance(pos.lat, pos.lng, coords[i][0], coords[i][1]);
-      if (d < minDist) { minDist = d; nearestIdx = i; }
-    }
-
-    const remainingCoords = coords.slice(nearestIdx);
-    if (remainingCoords.length < 2) {
-      UI.updateRouteInfo({ eta: 'Arriving', distance: '', delta: '', deltaClass: 'clear' });
-      return;
-    }
-
-    // Calculate remaining distance from nearest point to destination
-    let remainingDistance = 0;
-    for (let i = nearestIdx + 1; i < coords.length; i++) {
-      remainingDistance += Utils.haversineDistance(
-        coords[i - 1][0], coords[i - 1][1],
-        coords[i][0], coords[i][1]
-      );
-    }
-
-    if (remainingDistance < 200) {
-      UI.updateRouteInfo({ eta: 'Arriving', distance: '', delta: '', deltaClass: 'clear' });
-      return;
-    }
-
-    try {
-      await updateForecast();
-      if (!state.forecast) return;
-
-      // Forecast samples are measured along the route's shape, so measure the same way
-      let driven = 0;
-      for (let i = 1; i <= nearestIdx; i++) driven += Utils.haversineDistance(...coords[i - 1], ...coords[i]);
-      const updated = RouteWeather.plan(state.forecast, state.route, new Date(), driven);
-      if (updated.weatherUnavailable) return;
-
-      const display = ETAModule.formatRouteDisplay(updated, { ...state.route, distance: remainingDistance });
-
-      UI.updateRouteInfo({
-        eta: display.eta,
-        distance: display.distance,
-        delta: display.delta,
-        deltaClass: display.deltaClass,
-      });
-      UI.renderWeatherTimeline(display.timelinePoints);
-    } catch (err) {
-      console.warn('[WM] Nav ETA refresh failed:', err);
-    }
-  }
-
-  function toggleNavigation() {
-    if (state.navigating) {
-      // Stop navigation
-      state.navigating = false;
-      navRecalcTime = 0;
-      MapModule.stopFollowing();
-      UI.stopNavMode();
-      // Restore full route display
-      if (state.route) {
-        MapModule.fitToRoute(state.route.rawCoords, UI.coveredArea());
-        showPlan();
-      }
-      UI.snapTo(UI.SNAP_HALF);
-    } else {
-      // Start navigation
-      if (!state.route) return;
-      state.navigating = true;
-      const firstStep = state.route.steps && state.route.steps[0];
-      UI.startNavMode(firstStep);
-      const pos = GeoModule.getPosition();
-      if (pos) MapModule.startFollowing(pos.lat, pos.lng);
-      else MapModule.startFollowing(state.origin.lat, state.origin.lng);
-    }
-  }
-
   function handleClearRoute() {
-    if (state.navigating) {
-      state.navigating = false;
-      MapModule.stopFollowing();
-      UI.stopNavMode();
-    }
-
     state.destination = null;
     state.route = null;
     state.forecast = null;
@@ -490,11 +304,15 @@ const App = (() => {
     UI.hideRoutePanel();
     UI.setToText('');
 
-    // Re-show user location
-    if (state.origin && state.origin.name === 'Current location') {
-      const map = MapModule.getMap();
-      GeoModule.showDot(map);
-      MapModule.flyTo(state.origin.lat, state.origin.lng, 12);
+    const pos = GeoModule.getPosition();
+    if (pos && (state.origin?.isSample || state.origin?.isHere)) {
+      state.origin = here(pos);
+      UI.setFromText('your location');
+      GeoModule.showDot(MapModule.getMap());
+      MapModule.flyTo(pos.lat, pos.lng, 12);
+    } else if (state.origin?.isSample) {
+      state.origin = null;
+      UI.setFromText('');
     }
   }
 
@@ -502,24 +320,24 @@ const App = (() => {
   async function handleShareToggle() {
     if (ShareModule.isSharing()) {
       await ShareModule.stopSharing();
-      document.getElementById('btn-share').classList.remove('sharing');
-      UI.toast('Stopped sharing location', 'info', 2000);
+      document.getElementById('btn-share').setAttribute('aria-pressed', 'false');
+      UI.toast('Stopped sharing your location');
       return;
     }
 
     if (!state.hasGps) {
-      UI.toast('Enable location to share', 'error');
+      UI.toast('Allow location access to share where you are');
       return;
     }
 
     const shareUrl = await ShareModule.startSharing(() => GeoModule.getPosition());
-    document.getElementById('btn-share').classList.add('sharing');
+    document.getElementById('btn-share').setAttribute('aria-pressed', 'true');
 
     const result = await ShareModule.sendShareSheet(shareUrl);
-    if (result === 'copied') UI.toast('Link copied — send it to share your live location', 'info', 4000);
+    if (result === 'copied') UI.toast('Link copied. Send it to share your live location');
     else if (result === 'cancelled') {
       await ShareModule.stopSharing();
-      document.getElementById('btn-share').classList.remove('sharing');
+      document.getElementById('btn-share').setAttribute('aria-pressed', 'false');
     }
   }
 
@@ -528,6 +346,7 @@ const App = (() => {
 
   function startTracking(token) {
     document.getElementById('tracking-banner').classList.remove('hidden');
+    UI.showWelcome(false);
     ShareModule.startTracking(token, handleTrackUpdate);
   }
 
@@ -536,7 +355,7 @@ const App = (() => {
     if (!map) return;
 
     if (!pos || status === 'expired') {
-      UI.toast('Live location session ended', 'info', 3000);
+      UI.toast('Live location ended');
       handleStopTracking();
       return;
     }
@@ -546,8 +365,7 @@ const App = (() => {
       ago < 10 ? 'Live location' : `Updated ${ago}s ago`;
 
     if (!trackedMarker) {
-      const icon = L.divIcon({ className: 'tracked-dot', iconSize: [18, 18], iconAnchor: [9, 9] });
-      trackedMarker = L.marker([pos.lat, pos.lng], { icon, zIndexOffset: 900 }).addTo(map);
+      trackedMarker = L.marker([pos.lat, pos.lng], { icon: MapModule.dot('tracked'), zIndexOffset: 900 }).addTo(map);
     } else {
       trackedMarker.setLatLng([pos.lat, pos.lng]);
     }
@@ -558,6 +376,7 @@ const App = (() => {
   function handleStopTracking() {
     ShareModule.stopTracking();
     document.getElementById('tracking-banner').classList.add('hidden');
+    UI.showWelcome(!state.route);
     if (trackedMarker) {
       MapModule.getMap()?.removeLayer(trackedMarker);
       trackedMarker = null;

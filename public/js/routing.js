@@ -75,59 +75,29 @@ const RoutingModule = (() => {
   function buildInstruction(step) {
     const type = step.maneuver.type;
     const mod = step.maneuver.modifier || '';
-    const name = step.name || 'the road';
+    const on = step.name ? ` on ${step.name}` : ''; // plenty of roads and ramps have no name
+    const onto = step.name ? ` onto ${step.name}` : '';
 
     switch (type) {
       case 'depart':
-        return `Head ${mod || 'forward'} on ${name}`;
+        return `Head ${mod || 'out'}${on}`;
       case 'turn':
-        return `Turn ${mod} onto ${name}`;
-      case 'new name':
-        return `Continue onto ${name}`;
+      case 'end of road':
+        return `Turn ${mod}${onto}`;
       case 'merge':
-        return `Merge ${mod} onto ${name}`;
+        return `Merge ${mod}${onto}`;
       case 'on ramp':
       case 'off ramp':
-        return `Take the ramp ${mod ? mod + ' ' : ''}onto ${name}`;
+        return `Take the ramp${mod && mod !== 'straight' ? ` ${mod}` : ''}${onto}`;
       case 'fork':
-        return `Keep ${mod} at fork onto ${name}`;
-      case 'end of road':
-        return `Turn ${mod} onto ${name}`;
+        return `Keep ${mod} at the fork${onto}`;
       case 'roundabout':
       case 'rotary':
-        return `At the roundabout, take exit onto ${name}`;
-      case 'continue':
-        return `Continue ${mod ? mod + ' ' : ''}on ${name}`;
+        return `Take the roundabout${onto}`;
       case 'arrive':
         return 'Arrive at destination';
       default:
-        return `Continue on ${name}`;
-    }
-  }
-
-  /**
-   * Get maneuver icon
-   */
-  function getManeuverIcon(maneuver, modifier) {
-    switch (maneuver) {
-      case 'depart': return '🚗';
-      case 'arrive': return '🏁';
-      case 'turn':
-        if (modifier.includes('left')) return '⬅️';
-        if (modifier.includes('right')) return '➡️';
-        return '⬆️';
-      case 'merge': return '↗️';
-      case 'fork':
-        if (modifier.includes('left')) return '↰';
-        if (modifier.includes('right')) return '↱';
-        return '⬆️';
-      case 'roundabout':
-      case 'rotary':
-        return '🔄';
-      case 'on ramp':
-      case 'off ramp':
-        return '↗️';
-      default: return '⬆️';
+        return `Continue${on}`;
     }
   }
 
@@ -136,6 +106,5 @@ const RoutingModule = (() => {
 
   return {
     getRoute: (origin, dest) => provider.getRoute(origin, dest),
-    getManeuverIcon,
   };
 })();

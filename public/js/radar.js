@@ -38,8 +38,6 @@ const RadarModule = (() => {
     // Pause playback before rebuilding layers
     pause();
 
-    UI.toast('Loading radar...', 'info', 2000);
-
     try {
       const res = await fetch(API_URL);
       if (!res.ok) throw new Error(`RainViewer ${res.status}`);
@@ -79,7 +77,7 @@ const RadarModule = (() => {
     } catch (err) {
       console.warn('Failed to load radar frames:', err);
       if (frames.length === 0) hide(); // no empty player over the map
-      UI.toast('Radar data unavailable', 'error');
+      UI.toast('Radar isn’t available right now');
     }
   }
 
@@ -125,10 +123,15 @@ const RadarModule = (() => {
     }
   }
 
+  function showPlaying(on) {
+    playPauseBtn.classList.toggle('playing', on);
+    playPauseBtn.setAttribute('aria-label', on ? 'Pause radar' : 'Play radar');
+  }
+
   function play() {
     if (frames.length === 0) return;
     isPlaying = true;
-    playPauseBtn.innerHTML = '&#9646;&#9646;'; // pause icon
+    showPlaying(true);
     playInterval = setInterval(() => {
       currentFrame = (currentFrame + 1) % frames.length;
       slider.value = currentFrame;
@@ -138,7 +141,7 @@ const RadarModule = (() => {
 
   function pause() {
     isPlaying = false;
-    playPauseBtn.innerHTML = '&#9654;'; // play icon
+    showPlaying(false);
     if (playInterval) {
       clearInterval(playInterval);
       playInterval = null;
@@ -148,7 +151,7 @@ const RadarModule = (() => {
   async function show() {
     isVisible = true;
     document.getElementById('radar-controls').classList.remove('hidden');
-    document.getElementById('btn-radar').classList.add('active');
+    document.getElementById('btn-radar').setAttribute('aria-pressed', 'true');
 
     if (frames.length === 0) {
       await loadFrames();
@@ -164,7 +167,7 @@ const RadarModule = (() => {
     pause();
     removeCurrentLayer();
     document.getElementById('radar-controls').classList.add('hidden');
-    document.getElementById('btn-radar').classList.remove('active');
+    document.getElementById('btn-radar').setAttribute('aria-pressed', 'false');
   }
 
   function toggle() {

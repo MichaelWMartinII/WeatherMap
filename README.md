@@ -1,8 +1,8 @@
 # WeatherMap
 
-A navigation PWA with live radar overlay and weather-adjusted ETAs. Built with vanilla JavaScript and Leaflet — no build step, no framework, no API keys required.
+See the weather you'll drive through, and when to leave. A route planner with live radar and weather-adjusted ETAs. Built with vanilla JavaScript and Leaflet — no build step, no framework, no API keys required.
 
-![WeatherMap](icons/icon-192.png)
+![WeatherMap](public/icons/icon-192.png)
 
 ---
 
@@ -12,15 +12,14 @@ A navigation PWA with live radar overlay and weather-adjusted ETAs. Built with v
 - Route planning with turn-by-turn directions (OSRM)
 - Place search with proximity-biased autocomplete (Photon / Komoot)
 - Tap the map to set origin or destination
-- Live GPS tracking with follow mode
-- Navigation mode with real-time ETA recalculation
+- **Open in Maps** hands the trip to Apple or Google Maps for the drive itself
 
 **Weather-Adjusted ETAs**
 - Routes divided into sample points; Open-Meteo weather fetched at each
 - Weather is read at the hour you'd reach each point, in absolute time, so crossing a time zone doesn't shift it
 - Speed factors per condition: storms 55–70%, snow 55–80%, rain 65–95%, fog 75–85%, clear 100%
-- Color-coded route segments (green → orange → red → purple)
-- Weather timeline strip showing conditions along the full route
+- Color-coded route segments (white clear, blue rain, red heavy rain or storms, purple snow, gray fog)
+- Weather list showing conditions along the full route
 - **When to leave**: weather delay for each of the next 24 departure hours. Drag across the bars and the route, badges and ETA follow at once
 
 **Radar**
@@ -91,7 +90,8 @@ public/             Everything the browser loads
 index.html          App shell
 manifest.json       PWA manifest
 sw.js               Service worker (offline + caching)
-css/main.css        All styles (dark theme, CSS variables)
+css/main.css        All styles; the weather colors are the only colors
+fonts/              STIX Two Text (SIL Open Font License)
 js/
 ├── app.js          Orchestrator — state, initialization, user flows
 ├── map.js          Leaflet setup, markers, route polylines
@@ -101,8 +101,9 @@ js/
 ├── weather.js      Open-Meteo fetch + WMO code mapping
 ├── radar.js        RainViewer tile layer + playback
 ├── route-weather.js  Weather sampling + two-pass ETA adjustment
+├── icons.js        The weather icons, one line-drawn set
 ├── eta.js          ETA formatting and display
-├── ui.js           Bottom sheet, timeline, toasts, drag gestures
+├── ui.js           Search box, route panel, settings
 └── utils.js        Polyline decoding, haversine, formatting
 ```
 
