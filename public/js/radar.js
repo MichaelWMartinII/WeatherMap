@@ -78,6 +78,7 @@ const RadarModule = (() => {
       }
     } catch (err) {
       console.warn('Failed to load radar frames:', err);
+      if (frames.length === 0) hide(); // no empty player over the map
       UI.toast('Radar data unavailable', 'error');
     }
   }

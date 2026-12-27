@@ -70,12 +70,19 @@ const UI = (() => {
   }
 
   // ── sheet drag ───────────────────────────────────────────────
+  const isWide = () => window.matchMedia('(min-width: 640px)').matches;
+
+  // How far down to push the sheet, which is anchored to the bottom and as tall as its content
   function getSnapTy(level) {
     const vh = window.innerHeight;
-    if (level === 0) return vh - 140 - parseInt(getComputedStyle(document.documentElement).getPropertyValue('--safe-bot') || '0');
-    if (level === 1) return vh * 0.45;
-    if (level === 2) return 0;
-    return vh; // hidden
+    if (level < 0) return vh;
+    if (level === 2 || isWide()) return 0;
+    return Math.max(0, sheet.offsetHeight - (level === 0 ? 140 : vh * 0.55));
+  }
+
+  /** Pixels of map the panel hides, so the route can be fitted beside it. */
+  function coveredArea() {
+    return isWide() ? { left: 396, bottom: 0 } : { left: 0, bottom: window.innerHeight * 0.55 };
   }
 
   function applyTy(ty, animate) {
@@ -107,6 +114,9 @@ const UI = (() => {
   }
 
   function setupDrag() {
+    // Content arrives after the sheet opens; keep the same part of it showing
+    new ResizeObserver(() => { if (!dragging && snapLevel >= 0) applyTy(getSnapTy(snapLevel), false); }).observe(sheet);
+
     function onStart(e) {
       dragging = true;
       dragStartY  = e.touches ? e.touches[0].clientY : e.clientY;
@@ -312,6 +322,9 @@ const UI = (() => {
 
   function clearResults() { searchResults.innerHTML = ''; }
 
+  let departureSlots = [];
+  let leaveSlider, leaveAdvice;
+
   // ── departure ────────────────────────────────────────────────
   function setupDepartureTime() {
     setDepartureNow();
@@ -321,6 +334,12 @@ const UI = (() => {
       if (onDepartureChange) onDepartureChange(new Date());
     });
 
+    leaveSlider = document.getElementById('leave-slider');
+    leaveSlider.addEventListener('input', () => {
+      chooseSlot(departureSlots[leaveSlider.value]);
+    });
+    leaveAdvice = document.getElementById('leave-advice');
+
     const debounced = Utils.debounce((val) => {
       if (onDepartureChange) onDepartureChange(new Date(val));
     }, 800);
@@ -329,13 +348,63 @@ const UI = (() => {
   }
 
   function setDepartureNow() {
-    const now = new Date();
+    setDepartureTime(new Date());
+  }
+
+  function setDepartureTime(now) {
     const pad = (n) => String(n).padStart(2, '0');
     departureInput.value = `${now.getFullYear()}-${pad(now.getMonth()+1)}-${pad(now.getDate())}T${pad(now.getHours())}:${pad(now.getMinutes())}`;
   }
 
   function getDepartureTime() {
     return departureInput.value ? new Date(departureInput.value) : new Date();
+  }
+
+  // ── when to leave ────────────────────────────────────────────
+  // One bar per departure hour, as tall as its weather delay. The slider lies over the bars.
+  function renderDepartures({ slots, best }, advice) {
+    departureSlots = slots;
+    document.getElementById('leave-when').classList.toggle('hidden', slots.length < 2);
+    if (slots.length < 2) return;
+
+    leaveAdvice.textContent = advice;
+    leaveAdvice.disabled = !best;
+    leaveAdvice.onclick = () => chooseSlot(best);
+    const most = Math.max(600, ...slots.map((s) => s.delay)); // under 10 minutes shouldn't look dramatic
+    document.getElementById('leave-bars').replaceChildren(...slots.map((s) => {
+      const bar = document.createElement('i');
+      bar.className = s.condition ? s.condition.cssClass : 'clear';
+      bar.style.height = `${Math.max(6, 100 * s.delay / most)}%`;
+      return bar;
+    }));
+    const hours = document.getElementById('leave-hours');
+    hours.replaceChildren(...[0, 0.25, 0.5, 0.75].map((f) => {
+      const label = document.createElement('span');
+      const i = Math.round(f * slots.length);
+      label.textContent = i === 0 ? 'Now' : slots[i].time.toLocaleTimeString([], { hour: 'numeric' });
+      return label;
+    }));
+    leaveSlider.max = slots.length - 1;
+    markDeparture(getDepartureTime());
+  }
+
+  function chooseSlot({ time }) {
+    setDepartureTime(time);
+    if (onDepartureChange) onDepartureChange(time);
+  }
+
+  function markDeparture(time) {
+    // The picker drops seconds, so allow a minute either way
+    let i = departureSlots.findIndex((s) => s.time.getTime() > time.getTime() + 60000);
+    i = i === 0 ? -1 : (i < 0 ? departureSlots.length : i) - 1;
+    const last = departureSlots[departureSlots.length - 1];
+    if (last && time - last.time > 3600000) i = -1; // beyond the chart
+    document.querySelectorAll('#leave-bars i').forEach((bar, n) => bar.classList.toggle('chosen', n === i));
+    if (i < 0) return;
+    const { time: at, delay } = departureSlots[i];
+    leaveSlider.value = i;
+    leaveSlider.setAttribute('aria-valuetext',
+      `${Utils.formatTime(at)}, weather delay ${delay < 60 ? 'none' : Utils.formatDuration(delay)}`);
   }
 
   // ── clear route ──────────────────────────────────────────────
@@ -505,6 +574,7 @@ const UI = (() => {
     routeDistance.textContent = '';
     weatherDelta.className    = '';
     weatherDelta.textContent  = '';
+    renderDepartures({ slots: [], best: null });
     weatherTimeline.innerHTML = '';
     directionsList.innerHTML  = '';
   }
@@ -582,7 +652,7 @@ const UI = (() => {
     init,
     showRoutePanel, hideRoutePanel,
     updateRouteInfo,
-    renderWeatherTimeline, renderDirections,
+    renderWeatherTimeline, renderDirections, renderDepartures, markDeparture, coveredArea,
     showLoading, hideLoading,
     toast,
     setFromText, setToText,

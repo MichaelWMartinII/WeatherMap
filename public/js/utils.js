@@ -103,8 +103,9 @@ const Utils = (() => {
    */
   function formatDuration(seconds) {
     if (seconds < 60) return '< 1 min';
-    const h = Math.floor(seconds / 3600);
-    const m = Math.round((seconds % 3600) / 60);
+    const minutes = Math.round(seconds / 60);
+    const h = Math.floor(minutes / 60);
+    const m = minutes % 60;
     if (h === 0) return `${m} min`;
     if (m === 0) return `${h}h`;
     return `${h}h ${m}m`;
@@ -140,15 +141,21 @@ const Utils = (() => {
     return date.toLocaleTimeString([], { hour: 'numeric', minute: '2-digit' });
   }
 
+  /** Celsius in, the user's unit out */
+  function formatTemp(celsius) {
+    return units === 'km' ? `${Math.round(celsius)}°` : `${Math.round(celsius * 9 / 5 + 32)}°`;
+  }
+
   /**
    * Estimate a traffic speed multiplier based on time-of-day and day-of-week.
    * Returns a value >= 1.0 (1.0 = no delay, 1.35 = 35% longer travel time).
    * This is a heuristic for when real traffic data isn't available.
+   * utcOffset (seconds) gives the hour where the driver is, not where the phone was set.
    */
-  function getTrafficMultiplier(departureTime) {
-    if (!(departureTime instanceof Date)) return 1.0;
-    const hour = departureTime.getHours();
-    const day  = departureTime.getDay(); // 0=Sun, 6=Sat
+  function getTrafficMultiplier(time, utcOffset) {
+    const local = new Date(Number(time) + utcOffset * 1000);
+    const hour = local.getUTCHours();
+    const day  = local.getUTCDay(); // 0=Sun, 6=Sat
     const isWeekend = day === 0 || day === 6;
 
     if (isWeekend) {
@@ -181,6 +188,7 @@ const Utils = (() => {
     formatDuration,
     formatDistance,
     formatTime,
+    formatTemp,
     clamp,
     setUnits,
     getTrafficMultiplier,

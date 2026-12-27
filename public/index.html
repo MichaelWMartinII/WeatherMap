@@ -114,6 +114,15 @@
 
       <!-- Expanded content -->
       <div id="sheet-body">
+        <div id="leave-when" class="hidden">
+          <button id="leave-advice"></button>
+          <div id="leave-chart">
+            <div id="leave-bars"></div>
+            <input id="leave-slider" type="range" min="0" max="23" value="0" aria-label="Departure time">
+          </div>
+          <div id="leave-hours"></div>
+        </div>
+
         <div id="departure-row">
           <label for="departure-time">Depart</label>
           <input id="departure-time" type="datetime-local">

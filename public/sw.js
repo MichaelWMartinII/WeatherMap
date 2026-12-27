@@ -1,4 +1,4 @@
-const CACHE_NAME = 'weathermap-v4';
+const CACHE_NAME = 'weathermap-v5';
 const PRECACHE = [
   './',
   './index.html',
@@ -13,6 +13,7 @@ const PRECACHE = [
   './js/eta.js',
   './js/ui.js',
   './js/geo.js',
+  './js/share.js',
   './js/utils.js',
 ];
 

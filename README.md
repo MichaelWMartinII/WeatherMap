@@ -17,11 +17,11 @@ A navigation PWA with live radar overlay and weather-adjusted ETAs. Built with v
 
 **Weather-Adjusted ETAs**
 - Routes divided into sample points; Open-Meteo weather fetched at each
-- Two-pass algorithm: calculates adjusted arrival time, then refines with weather encountered along the adjusted route
+- Weather is read at the hour you'd reach each point, in absolute time, so crossing a time zone doesn't shift it
 - Speed factors per condition: storms 55–70%, snow 55–80%, rain 65–95%, fog 75–85%, clear 100%
 - Color-coded route segments (green → orange → red → purple)
 - Weather timeline strip showing conditions along the full route
-- Departure time picker — plan around weather windows
+- **When to leave**: weather delay for each of the next 24 departure hours. Drag across the bars and the route, badges and ETA follow at once
 
 **Radar**
 - Animated radar overlay via RainViewer (past observations + nowcast)
@@ -44,7 +44,7 @@ A navigation PWA with live radar overlay and weather-adjusted ETAs. Built with v
 | Geocoding | [Photon by Komoot](https://photon.komoot.io) |
 | Weather | [Open-Meteo](https://open-meteo.com) (free, no key) |
 | Radar | [RainViewer](https://www.rainviewer.com/api.html) |
-| Offline | Service worker (Cache API, `weathermap-v4`) |
+| Offline | Service worker (Cache API, `weathermap-v5`) |
 
 No npm. No build step. All dependencies via CDN.
 
@@ -65,18 +65,27 @@ Or just open `public/index.html` directly in a browser. The service worker requi
 ## How the ETA Algorithm Works
 
 1. Sample ~20 evenly-spaced points along the route (min 5km apart)
-2. Deduplicate nearby points to minimize API calls
-3. Fetch hourly weather forecast at each sample point (Open-Meteo)
-4. Map WMO weather codes to speed factors (0.55–1.0)
-5. **Pass 1:** Compute adjusted segment durations; accumulate arrival times per waypoint
-6. **Pass 2:** Recompute with adjusted arrival times from pass 1 — accounts for the fact that weather at a waypoint depends on when you actually get there
-7. Output: adjusted total ETA, per-segment colors, weather timeline
+2. Fetch every point's hourly forecast in one request (Open-Meteo)
+3. Map WMO weather codes to speed factors (0.55–1.0)
+4. Drive the route on paper: each stretch is half in the weather of the point behind and half in the weather of the point ahead, at the hour you'd be there, with the delays so far included
+5. Repeat step 4 for each of the next 24 hours to find the soonest departure with little weather delay. This needs no network, so it takes no noticeable time
+
+The speed factors and the time-of-day traffic allowance are estimates, not measurements. Traffic is left out when picking a departure time.
+
+Past the end of the 7-day forecast, the app says it has no forecast instead of guessing.
+
+## Tests
+
+```bash
+node --test tests/*.test.js
+```
 
 ---
 
 ## Project Structure
 
 ```
+tests/              Checks for the drive calculation (Node, no packages)
 server.py           Static files (public/ only) + live location relay
 public/             Everything the browser loads
 index.html          App shell

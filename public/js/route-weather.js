@@ -1,235 +1,165 @@
 /**
- * route-weather.js — Core algorithm: weather along route + adjusted ETA
+ * route-weather.js — What the weather does to a drive.
  *
- * 1. Sample the route at ~20 evenly-spaced points
- * 2. Compute baseline arrival times at each point
- * 3. Fetch weather for all points
- * 4. Look up conditions at each point at the time the driver would be there
- * 5. Two-pass adjustment: recalculate with speed factors, then recalc with shifted times
- * 6. Output: { timeline[], adjustedDuration, adjustedETA, segments[] }
+ * load()       samples the route and fetches one forecast per sample (one request)
+ * plan()       drives the route on paper from a given departure time
+ * departures() does that for each of the next 24 hours, to find a good time to leave
+ *
+ * Only load() touches the network, so trying another departure time is instant.
  */
 const RouteWeather = (() => {
 
   const TARGET_SAMPLES = 20;
   const MIN_SAMPLE_DISTANCE = 5000; // 5 km
 
+  const COLORS = {
+    clear: '#4caf50',
+    fog: '#9e9e9e',
+    rain: '#ff9800',
+    heavy: '#ef5350',
+    snow: '#b388ff',
+    storm: '#ef5350',
+    unknown: '#4a9eff',
+  };
+
   /**
-   * Compute weather-adjusted route info.
-   *
-   * @param {Array} routeCoords - [[lat,lng], ...] from OSRM
-   * @param {number} baseDuration - base duration in seconds
-   * @param {number} baseDistance - base distance in meters
-   * @param {Date} departureTime - when the driver departs
-   * @returns {Object} { timeline, adjustedDuration, baselineDuration, segments }
+   * route: { rawCoords: [[lat,lng], ...], distance }
+   * Returns: [{ lat, lng, cumulativeDistance, hourly }]
    */
-  async function computeRouteWeather(routeCoords, baseDuration, baseDistance, departureTime) {
-    // 1. Sample the route
-    const interval = Math.max(MIN_SAMPLE_DISTANCE, baseDistance / TARGET_SAMPLES);
-    const samplePoints = Utils.samplePointsAlongRoute(routeCoords, interval);
+  async function load(route) {
+    const interval = Math.max(MIN_SAMPLE_DISTANCE, route.distance / TARGET_SAMPLES);
+    const points = Utils.samplePointsAlongRoute(route.rawCoords, interval);
+    const forecasts = await WeatherModule.fetchWeatherForPoints(points);
+    return points.map((pt, i) => ({ ...pt, hourly: forecasts[i] }));
+  }
 
-    if (samplePoints.length < 2) {
-      const trafficMultiplier = Utils.getTrafficMultiplier(departureTime);
-      return {
-        timeline: [],
-        adjustedDuration: baseDuration * trafficMultiplier,
-        weatherAdjustedDuration: baseDuration,
-        trafficMultiplier,
-        baselineDuration: baseDuration,
-        segments: [{ coords: routeCoords, color: '#4caf50' }],
-        worstCondition: null,
-      };
-    }
+  /**
+   * Drive the route on paper. Each stretch between two samples is driven half in
+   * the first one's weather and half in the second's, at the hour you'd be there.
+   *
+   * startAt: metres already driven, for recalculating mid-trip.
+   */
+  function plan(samples, route, departure, startAt = 0) {
+    const total = samples.length ? samples[samples.length - 1].cumulativeDistance : 0;
+    const pace = total > 0 ? route.duration / total : 0; // seconds per metre
+    const stops = remaining(samples, startAt);
 
-    // 2. Fetch weather for sample points
-    let weatherData;
-    try {
-      weatherData = await WeatherModule.fetchWeatherForPoints(samplePoints);
-    } catch (err) {
-      console.warn('Weather fetch failed:', err);
-      const trafficMultiplier = Utils.getTrafficMultiplier(departureTime);
-      return {
-        timeline: [],
-        adjustedDuration: baseDuration * trafficMultiplier,
-        weatherAdjustedDuration: baseDuration,
-        trafficMultiplier,
-        baselineDuration: baseDuration,
-        segments: [{ coords: routeCoords, color: '#4caf50' }],
-        worstCondition: null,
-        weatherUnavailable: true,
-      };
-    }
+    let now = departure.getTime();
+    let baseline = 0;
+    let weather = 0;
+    let withTraffic = 0;
+    const timeline = [];
 
-    // 3. Pass 1 — baseline arrival times + initial adjustment
-    const baseSpeed = baseDistance / baseDuration; // m/s
-    const departMs = departureTime.getTime();
-
-    let pass1Timeline = computePass(samplePoints, weatherData, baseSpeed, departMs, baseDistance);
-
-    // 4. Pass 2 — use adjusted arrival times from pass 1
-    const pass2Timeline = computePass(samplePoints, weatherData, baseSpeed, departMs, baseDistance, pass1Timeline);
-
-    // 5. Build final result
-    const weatherAdjustedDuration = pass2Timeline.reduce((sum, pt) => sum + pt.adjustedSegDuration, 0);
-
-    // Apply time-of-day traffic multiplier on top of weather adjustment
-    const trafficMultiplier = Utils.getTrafficMultiplier(departureTime);
-    const totalAdjustedDuration = weatherAdjustedDuration * trafficMultiplier;
-
-    // Build color-coded route segments
-    const segments = buildColorSegments(routeCoords, samplePoints, pass2Timeline, baseDistance);
-
-    // Find worst condition
-    let worstCondition = null;
-    let worstFactor = 1.0;
-    for (const pt of pass2Timeline) {
-      if (pt.condition.speedFactor < worstFactor) {
-        worstFactor = pt.condition.speedFactor;
-        worstCondition = pt.condition;
+    stops.forEach((stop, i) => {
+      if (i > 0) {
+        const prev = stops[i - 1];
+        const half = (stop.cumulativeDistance - prev.cumulativeDistance) * pace / 2;
+        const traffic = Utils.getTrafficMultiplier(now, prev.hourly.utcOffset);
+        const first = half / timeline[i - 1].condition.speedFactor;
+        const there = WeatherModule.getConditionAtTime(stop.hourly, now + (first + half) * traffic * 1000);
+        const seconds = first + half / there.speedFactor;
+        baseline += half * 2;
+        weather += seconds;
+        withTraffic += seconds * traffic;
+        now += seconds * traffic * 1000;
       }
-    }
+      timeline.push({
+        lat: stop.lat,
+        lng: stop.lng,
+        cumulativeDistance: stop.cumulativeDistance,
+        arrivalTime: new Date(now),
+        condition: WeatherModule.getConditionAtTime(stop.hourly, now),
+      });
+    });
+
+    const known = timeline.filter((pt) => pt.condition.cssClass !== 'unknown');
+    const worst = known.reduce((a, pt) => (!a || pt.condition.speedFactor < a.speedFactor ? pt.condition : a), null);
 
     return {
-      timeline: pass2Timeline,
-      adjustedDuration: totalAdjustedDuration,
-      weatherAdjustedDuration,
-      trafficMultiplier,
-      baselineDuration: baseDuration,
-      segments,
-      worstCondition,
+      timeline,
+      baselineDuration: baseline,
+      weatherAdjustedDuration: weather,
+      adjustedDuration: withTraffic,
+      worstCondition: worst && worst.speedFactor < 1 ? worst : null,
+      weatherUnavailable: known.length === 0,
+      weatherPartial: known.length > 0 && known.length < timeline.length,
     };
   }
 
+  /** The samples still ahead, starting from where you are now. */
+  function remaining(samples, startAt) {
+    if (startAt <= 0) return samples;
+    const next = samples.findIndex((s) => s.cumulativeDistance > startAt);
+    if (next < 1) return samples.slice(-1);
+    const a = samples[next - 1];
+    const b = samples[next];
+    const f = (startAt - a.cumulativeDistance) / (b.cumulativeDistance - a.cumulativeDistance);
+    return [{
+      lat: a.lat + f * (b.lat - a.lat),
+      lng: a.lng + f * (b.lng - a.lng),
+      cumulativeDistance: startAt,
+      hourly: f < 0.5 ? a.hourly : b.hourly,
+    }, ...samples.slice(next)];
+  }
+
   /**
-   * Single pass: compute arrival times and speed adjustments
+   * Weather delay for leaving now and on each of the next hours.
+   * Traffic is left out: it's only an estimate, so it shouldn't pick the time.
+   * Returns: { slots: [{ time, delay, condition }], best }
+   * best is the soonest slot close to the smallest delay, or null if waiting
+   * wouldn't save at least 5 minutes.
    */
-  function computePass(samplePoints, weatherData, baseSpeed, departMs, totalDistance, prevPass) {
-    const timeline = [];
-    let cumulativeTime = 0;
-
-    for (let i = 0; i < samplePoints.length; i++) {
-      const pt = samplePoints[i];
-      const wd = weatherData[i];
-
-      // Arrival time at this point
-      let arrivalMs;
-      if (prevPass && i > 0) {
-        // Use adjusted time from previous pass
-        const prevAdjusted = prevPass.slice(0, i).reduce((s, p) => s + p.adjustedSegDuration, 0);
-        arrivalMs = departMs + prevAdjusted * 1000;
-      } else {
-        // Baseline: proportional by distance
-        const fractionOfRoute = totalDistance > 0 ? pt.cumulativeDistance / totalDistance : 0;
-        const baselineArrivalSec = fractionOfRoute * (totalDistance / baseSpeed);
-        arrivalMs = departMs + baselineArrivalSec * 1000;
-      }
-
-      const arrivalTime = new Date(arrivalMs);
-      const condition = WeatherModule.getConditionAtTime(wd.hourly, arrivalTime);
-
-      // Segment duration (from previous point to this one)
-      let segDistance = 0;
-      let baseSegDuration = 0;
-      if (i > 0) {
-        segDistance = pt.cumulativeDistance - samplePoints[i - 1].cumulativeDistance;
-        baseSegDuration = baseSpeed > 0 ? segDistance / baseSpeed : 0;
-      }
-
-      const adjustedSegDuration = baseSegDuration / condition.speedFactor;
-      cumulativeTime += adjustedSegDuration;
-
-      timeline.push({
-        lat: pt.lat,
-        lng: pt.lng,
-        cumulativeDistance: pt.cumulativeDistance,
-        arrivalTime,
-        condition,
-        segDistance,
-        baseSegDuration,
-        adjustedSegDuration,
-        cumulativeAdjustedTime: cumulativeTime,
+  function departures(samples, route, now = new Date(), count = 24) {
+    const slots = [];
+    for (let i = 0; i < count; i++) {
+      const time = new Date(now);
+      if (i > 0) time.setHours(now.getHours() + i, 0, 0, 0);
+      const p = plan(samples, route, time);
+      if (p.weatherUnavailable || p.weatherPartial) break;
+      slots.push({
+        time,
+        delay: p.weatherAdjustedDuration - p.baselineDuration,
+        condition: p.worstCondition,
       });
     }
-
-    return timeline;
+    if (slots.length === 0) return { slots, best: null };
+    const least = Math.min(...slots.map((s) => s.delay));
+    const best = slots[0].delay - least >= 300 ? slots.find((s) => s.delay <= least + 120) : null;
+    return { slots, best };
   }
 
-  /**
-   * Build color-coded polyline segments from timeline conditions.
-   */
-  function buildColorSegments(routeCoords, samplePoints, timeline, totalDistance) {
-    if (timeline.length === 0) {
-      return [{ coords: routeCoords, color: '#4caf50' }];
-    }
-
-    const COLOR_MAP = {
-      clear: '#4caf50',
-      fog: '#9e9e9e',
-      rain: '#ff9800',
-      heavy: '#ef5350',
-      snow: '#b388ff',
-      storm: '#ef5350',
-    };
-
+  /** Split the route into coloured lines; the colour changes midway between samples. */
+  function colorSegments(coords, timeline) {
     const segments = [];
-    let currentColor = COLOR_MAP[timeline[0].condition.cssClass] || '#4caf50';
-    let currentCoords = [];
+    let t = 0;
+    let dist = 0;
 
-    // Precompute cumulative distances for all route coordinates
-    const cumDists = new Array(routeCoords.length);
-    cumDists[0] = 0;
-    for (let i = 1; i < routeCoords.length; i++) {
-      cumDists[i] = cumDists[i - 1] + Utils.haversineDistance(
-        routeCoords[i - 1][0], routeCoords[i - 1][1],
-        routeCoords[i][0], routeCoords[i][1]
-      );
-    }
+    coords.forEach((coord, i) => {
+      if (i > 0) dist += Utils.haversineDistance(...coords[i - 1], ...coord);
+      while (
+        t < timeline.length - 1 &&
+        dist > (timeline[t].cumulativeDistance + timeline[t + 1].cumulativeDistance) / 2
+      ) t++;
 
-    // Map each route coordinate to the nearest sample point's condition
-    for (let i = 0; i < routeCoords.length; i++) {
-      const coord = routeCoords[i];
-      const coordDist = cumDists[i];
+      const color = COLORS[timeline[t]?.condition.cssClass] || COLORS.unknown;
+      const last = segments[segments.length - 1];
+      if (last && last.color === color) last.coords.push(coord);
+      else segments.push({ color, coords: last ? [last.coords[last.coords.length - 1], coord] : [coord] });
+    });
 
-      // Find which timeline segment this falls in
-      let tlIdx = 0;
-      for (let t = 1; t < timeline.length; t++) {
-        if (coordDist >= timeline[t].cumulativeDistance) tlIdx = t;
-        else break;
-      }
-
-      const color = COLOR_MAP[timeline[tlIdx].condition.cssClass] || '#4caf50';
-
-      if (color !== currentColor && currentCoords.length > 0) {
-        // Push completed segment, start new one
-        // Overlap by one point for continuity
-        segments.push({ coords: [...currentCoords], color: currentColor });
-        currentCoords = [currentCoords[currentCoords.length - 1]];
-        currentColor = color;
-      }
-
-      currentCoords.push(coord);
-    }
-
-    if (currentCoords.length > 0) {
-      segments.push({ coords: currentCoords, color: currentColor });
-    }
-
-    // Merge any single-point segments into adjacent ones
-    for (let i = segments.length - 1; i >= 0; i--) {
-      if (segments[i].coords.length < 2) {
-        if (i > 0) {
-          // Append the point to the previous segment
-          segments[i - 1].coords.push(...segments[i].coords);
-          segments.splice(i, 1);
-        } else if (segments.length > 1) {
-          // Prepend to the next segment
-          segments[1].coords.unshift(...segments[0].coords);
-          segments.splice(0, 1);
-        }
-      }
-    }
-
-    return segments;
+    return segments.filter((s) => s.coords.length > 1);
   }
 
-  return { computeRouteWeather };
+  /** Neighbouring samples with the same kind of weather, as one stretch each. */
+  function stretches(timeline) {
+    const runs = [];
+    for (const pt of timeline) {
+      const last = runs[runs.length - 1];
+      if (last && last[0].condition.cssClass === pt.condition.cssClass) last.push(pt);
+      else runs.push([pt]);
+    }
+    return runs;
+  }
+
+  return { load, plan, departures, colorSegments, stretches, COLORS };
 })();

@@ -40,106 +40,69 @@ const WeatherModule = (() => {
     99: { label: 'T-storm w/ hail', icon: '⛈️', speedFactor: 0.55, cssClass: 'storm' },
   };
 
-  const DEFAULT_CONDITION = { label: 'Unknown', icon: '❓', speedFactor: 1.0, cssClass: 'clear' };
+  const NO_FORECAST = { label: 'No forecast', icon: '❔', speedFactor: 1.0, cssClass: 'unknown' };
+  const MAX_GAP_MS = 90 * 60 * 1000; // further than this from any hour we have: say so, don't guess
 
   /**
    * Look up condition from WMO code
    */
   function weatherCodeToCondition(code) {
-    return WMO_MAP[code] || DEFAULT_CONDITION;
+    return WMO_MAP[code] || NO_FORECAST;
   }
 
   /**
-   * Fetch hourly weather for multiple points.
+   * Fetch hourly forecasts for several points in one request.
    * points: [{ lat, lng }]
-   * Returns: [{ lat, lng, hourly: { time: [isoString], weatherCode: [int], temperature: [float] } }]
-   *
-   * Open-Meteo supports a single lat/lon per request, so we batch-call
-   * for a reasonable number of points (typically ~20).
+   * Returns, in the same order: [{ time: [ms], weatherCode, temperature, utcOffset }]
+   * Times are absolute, so a drive that crosses time zones reads the right hour.
    */
   async function fetchWeatherForPoints(points) {
     if (!points || points.length === 0) return [];
 
-    // Deduplicate nearby points (within ~5km) to reduce API calls
-    const uniquePoints = deduplicatePoints(points, 5000);
-
-    // Open-Meteo doesn't support multi-location in one call,
-    // so we fetch in parallel (they have generous rate limits)
-    const promises = uniquePoints.map((pt) => fetchSinglePoint(pt.lat, pt.lng));
-
-    const results = await Promise.all(promises);
-
-    // Map back results to original points (find nearest unique point)
-    return points.map((pt) => {
-      let bestIdx = 0;
-      let bestDist = Infinity;
-      for (let i = 0; i < uniquePoints.length; i++) {
-        const d = Utils.haversineDistance(pt.lat, pt.lng, uniquePoints[i].lat, uniquePoints[i].lng);
-        if (d < bestDist) { bestDist = d; bestIdx = i; }
-      }
-      return { lat: pt.lat, lng: pt.lng, hourly: results[bestIdx] };
-    });
-  }
-
-  async function fetchSinglePoint(lat, lng) {
     const params = new URLSearchParams({
-      latitude: lat.toFixed(4),
-      longitude: lng.toFixed(4),
+      latitude: points.map((p) => p.lat.toFixed(4)).join(','),
+      longitude: points.map((p) => p.lng.toFixed(4)).join(','),
       hourly: 'weather_code,temperature_2m',
-      forecast_days: '3',
+      forecast_days: '7',
       timezone: 'auto',
+      timeformat: 'unixtime',
     });
 
-    const res = await fetch(`${BASE_URL}?${params}`);
+    const url = `${BASE_URL}?${params}`;
+    const res = await fetch(url).catch(async () => {
+      await new Promise((r) => setTimeout(r, 800)); // a dropped connection is worth one more try
+      return fetch(url);
+    });
     if (!res.ok) throw new Error(`Open-Meteo error: ${res.status}`);
 
-    const data = await res.json();
-    return {
-      time: data.hourly.time,              // ISO strings
-      weatherCode: data.hourly.weather_code,
-      temperature: data.hourly.temperature_2m,
-    };
+    const data = [].concat(await res.json()); // one point comes back as a bare object
+    if (data.length !== points.length) throw new Error('Open-Meteo returned the wrong number of points');
+    return data.map((d) => ({
+      time: d.hourly.time.map((t) => t * 1000),
+      weatherCode: d.hourly.weather_code,
+      temperature: d.hourly.temperature_2m,
+      utcOffset: d.utc_offset_seconds,
+    }));
   }
 
   /**
-   * Get weather condition at a specific point and time
+   * Weather at a point at a given time (ms or Date)
    */
-  function getConditionAtTime(hourlyData, targetTime) {
-    if (!hourlyData || !hourlyData.time) return DEFAULT_CONDITION;
+  function getConditionAtTime(hourly, targetTime) {
+    const target = Number(targetTime);
+    let best = -1;
+    let bestGap = MAX_GAP_MS;
+    hourly.time.forEach((t, i) => {
+      const gap = Math.abs(t - target);
+      if (gap < bestGap) { bestGap = gap; best = i; }
+    });
+    if (best < 0) return NO_FORECAST;
 
-    const target = targetTime instanceof Date ? targetTime.getTime() : targetTime;
-
-    // Find closest hourly slot
-    let bestIdx = 0;
-    let bestDiff = Infinity;
-    for (let i = 0; i < hourlyData.time.length; i++) {
-      const t = new Date(hourlyData.time[i]).getTime();
-      const diff = Math.abs(t - target);
-      if (diff < bestDiff) { bestDiff = diff; bestIdx = i; }
-    }
-
-    const code = hourlyData.weatherCode[bestIdx];
-    const condition = weatherCodeToCondition(code);
     return {
-      ...condition,
-      temperature: hourlyData.temperature[bestIdx],
-      weatherCode: code,
+      ...weatherCodeToCondition(hourly.weatherCode[best]),
+      temperature: hourly.temperature[best],
+      weatherCode: hourly.weatherCode[best],
     };
-  }
-
-  function deduplicatePoints(points, minDist) {
-    const unique = [points[0]];
-    for (let i = 1; i < points.length; i++) {
-      let tooClose = false;
-      for (const u of unique) {
-        if (Utils.haversineDistance(points[i].lat, points[i].lng, u.lat, u.lng) < minDist) {
-          tooClose = true;
-          break;
-        }
-      }
-      if (!tooClose) unique.push(points[i]);
-    }
-    return unique;
   }
 
   return {

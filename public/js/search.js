@@ -59,7 +59,7 @@ const SearchModule = (() => {
   }
 
   /**
-   * Search for places. Tries Photon first; falls back to Nominatim if empty.
+   * Search for places. Tries Photon first; falls back to Nominatim if it's empty or down.
    * Accepts optional { lat, lng } for proximity bias.
    * Returns: [{ name, displayName, lat, lng }]
    */
@@ -68,7 +68,10 @@ const SearchModule = (() => {
     if (abortController) abortController.abort();
     abortController = new AbortController();
     try {
-      const results = await photonGeocode(query, location, abortController.signal);
+      const results = await photonGeocode(query, location, abortController.signal).catch((err) => {
+        if (err.name === 'AbortError') throw err;
+        return []; // Photon is down: let the fallback answer
+      });
       if (results.length > 0) return results;
       return await nominatimGeocode(query);
     } catch (err) {

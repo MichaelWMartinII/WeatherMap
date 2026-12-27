@@ -7,10 +7,10 @@ const ETAModule = (() => {
    * Format the adjusted ETA display info.
    * Returns: { eta, distance, delta, deltaClass, timelinePoints, directionSteps }
    */
-  function formatRouteDisplay(routeWeather, route, departureTime) {
+  function formatRouteDisplay(routeWeather, route) {
     const {
       adjustedDuration, weatherAdjustedDuration, baselineDuration,
-      trafficMultiplier, timeline, worstCondition,
+      timeline, worstCondition, weatherPartial,
     } = routeWeather;
 
     // Format main ETA (weather + traffic combined)
@@ -18,12 +18,8 @@ const ETAModule = (() => {
     const distance = Utils.formatDistance(route.distance);
 
     // Separate traffic and weather contributions
-    const trafficDelaySec  = weatherAdjustedDuration
-      ? weatherAdjustedDuration * (trafficMultiplier - 1)
-      : (adjustedDuration - baselineDuration);
-    const weatherDelaySec  = weatherAdjustedDuration
-      ? weatherAdjustedDuration - baselineDuration
-      : 0;
+    const trafficDelaySec = adjustedDuration - weatherAdjustedDuration;
+    const weatherDelaySec = weatherAdjustedDuration - baselineDuration;
 
     let delta = null;
     let deltaClass = 'clear';
@@ -36,7 +32,6 @@ const ETAModule = (() => {
     if (weatherDelaySec > 30 && worstCondition) {
       parts.push(`+${Utils.formatDuration(weatherDelaySec)} ${worstCondition.label.toLowerCase()}`);
       if (worstCondition.cssClass === 'snow') deltaClass = 'snow';
-      else if (worstCondition.speedFactor < 0.8) deltaClass = 'rain';
       else deltaClass = 'rain';
     }
 
@@ -44,36 +39,59 @@ const ETAModule = (() => {
       delta = parts.join('  ·  ');
       if (deltaClass === 'clear' && trafficDelaySec > 60) deltaClass = 'rain';
     } else {
-      const trafficLabel = trafficMultiplier > 1.05
-        ? `Light traffic (+${Math.round((trafficMultiplier - 1) * 100)}%)`
-        : 'No delays expected';
-      delta = trafficLabel;
+      delta = 'No delays expected';
       deltaClass = 'clear';
     }
 
-    // Build weather timeline points for UI strip — consolidate consecutive same-condition entries
-    const timelinePoints = [];
-    for (const pt of timeline) {
-      const last = timelinePoints[timelinePoints.length - 1];
-      if (last && last.cssClass === pt.condition.cssClass) {
-        // Extend the previous entry's time range
-        last.time = `${last.startTime}–${Utils.formatTime(pt.arrivalTime)}`;
-      } else {
-        const formatted = Utils.formatTime(pt.arrivalTime);
-        timelinePoints.push({
-          icon: pt.condition.icon,
-          time: formatted,
-          startTime: formatted,
-          label: pt.condition.label,
-          cssClass: pt.condition.cssClass,
-        });
-      }
-    }
+    if (weatherPartial) delta += '  ·  no forecast for part of the trip';
+
+    // Weather strip — one entry per stretch of the same kind of weather
+    const timelinePoints = RouteWeather.stretches(timeline).map((run) => {
+      const start = Utils.formatTime(run[0].arrivalTime);
+      const end = Utils.formatTime(run[run.length - 1].arrivalTime);
+      const worst = worstOf(run).condition;
+      return {
+        icon: worst.icon,
+        time: start === end ? start : `${start}–${end}`,
+        label: worst.label,
+        cssClass: worst.cssClass,
+      };
+    });
 
     // Build direction steps with weather annotations
     const directionSteps = buildDirectionSteps(route.steps, timeline, route.distance);
 
     return { eta, distance, delta, deltaClass, timelinePoints, directionSteps };
+  }
+
+  function worstOf(run) {
+    return run.reduce((a, b) => (b.condition.speedFactor < a.condition.speedFactor ? b : a));
+  }
+
+  /** One map badge per stretch of bad weather, at its worst point. */
+  function mapBadges(timeline) {
+    return RouteWeather.stretches(timeline)
+      .filter((run) => !['clear', 'unknown'].includes(run[0].condition.cssClass))
+      .map((run) => {
+        const { lat, lng, condition, arrivalTime } = worstOf(run);
+        return {
+          lat, lng,
+          cssClass: condition.cssClass,
+          speedFactor: condition.speedFactor,
+          text: `${condition.icon} ${Utils.formatTemp(condition.temperature)}`,
+          title: `${condition.label} around ${Utils.formatTime(arrivalTime)}`,
+        };
+      });
+  }
+
+  /** The line above the departure chart. */
+  function departureAdvice({ slots, best }) {
+    if (slots.length === 0) return '';
+    if (best) {
+      return `Leave at ${Utils.formatTime(best.time)} to save ${Utils.formatDuration(slots[0].delay - best.delay)}`;
+    }
+    if (slots.every((s) => s.delay < 60)) return 'Clear roads whenever you leave';
+    return 'Now is as good a time as any';
   }
 
   /**
@@ -111,5 +129,5 @@ const ETAModule = (() => {
     });
   }
 
-  return { formatRouteDisplay };
+  return { formatRouteDisplay, mapBadges, departureAdvice };
 })();

@@ -33,6 +33,20 @@ input  { font: inherit; border: none; outline: none; color: var(--text); backgro
 #map { position: absolute; inset: 0; z-index: 0; }
 .leaflet-control-attribution { font-size: 9px !important; max-width: 160px; overflow: hidden; white-space: nowrap; }
 
+/* Night map: turn the light OSM tiles dark, keeping hues; radar tiles are left alone */
+.base-tiles { filter: invert(1) hue-rotate(180deg) brightness(0.9) contrast(0.88) saturate(0.6); }
+.leaflet-container { background: var(--bg); }
+
+.weather-badge span {
+  position: absolute; transform: translate(-50%, calc(-100% - 10px));
+  padding: 4px 9px; border-radius: 14px; white-space: nowrap;
+  font-size: 13px; font-weight: 600; color: var(--text);
+  background: var(--surface); border: 1.5px solid var(--orange);
+}
+.weather-badge.snow span { border-color: var(--purple); }
+.weather-badge.fog span  { border-color: #9e9e9e; }
+.weather-badge.heavy span, .weather-badge.storm span { border-color: var(--red); }
+
 /* ── Navigation bar (top, active nav only) ── */
 #nav-bar {
   position: fixed; top: 0; left: 0; right: 0; z-index: 1100;
@@ -73,7 +87,7 @@ input  { font: inherit; border: none; outline: none; color: var(--text); backgro
 }
 
 #search-input-wrap {
-  flex: 1; display: flex; align-items: center; gap: 10px;
+  flex: 1; min-width: 0; display: flex; align-items: center; gap: 10px;
   background: var(--surface); border-radius: 14px;
   padding: 13px 14px;
   box-shadow: 0 2px 20px rgba(0,0,0,0.5);
@@ -93,7 +107,7 @@ input  { font: inherit; border: none; outline: none; color: var(--text); backgro
 #top-actions { display: flex; gap: 6px; pointer-events: auto; } /* compat */
 
 .icon-btn {
-  width: 46px; height: 46px; border-radius: 50%;
+  width: 46px; height: 46px; border-radius: 50%; flex-shrink: 0;
   background: var(--surface);
   box-shadow: 0 2px 12px rgba(0,0,0,0.45);
   display: flex; align-items: center; justify-content: center;
@@ -259,11 +273,42 @@ input  { font: inherit; border: none; outline: none; color: var(--text); backgro
 }
 
 #weather-delta.clear  { display: block; background: rgba(76,175,80,0.12);  color: var(--green); }
+#weather-delta.unknown { display: block; background: var(--surface2); color: var(--dim); }
 #weather-delta.rain   { display: block; background: rgba(255,152,0,0.12);  color: var(--orange); }
 #weather-delta.snow   { display: block; background: rgba(179,136,255,0.12);color: var(--purple); }
 
 /* Expanded body */
 #sheet-body { border-top: 1px solid var(--border); padding-top: 14px; }
+
+/* When to leave */
+#leave-when { margin-bottom: 14px; }
+#leave-advice {
+  display: block; width: 100%; min-height: 44px; margin-bottom: 6px;
+  font-size: 14px; text-align: left; color: var(--blue);
+}
+#leave-advice:disabled { color: var(--dim); cursor: default; }
+#leave-chart { position: relative; height: 52px; }
+
+#leave-bars { display: flex; align-items: flex-end; gap: 3px; height: 100%; }
+#leave-bars i { flex: 1; border-radius: 3px 3px 0 0; background: var(--green); opacity: 0.45; }
+#leave-bars i.fog     { background: #9e9e9e; }
+#leave-bars i.rain    { background: var(--orange); }
+#leave-bars i.heavy,
+#leave-bars i.storm   { background: var(--red); }
+#leave-bars i.snow    { background: var(--purple); }
+#leave-bars i.chosen  { opacity: 1; box-shadow: 0 3px 0 var(--text); }
+
+/* The slider covers the bars: invisible, but it takes the touches and the arrow keys */
+#leave-slider {
+  position: absolute; inset: 0; width: 100%; height: 100%;
+  margin: 0; opacity: 0; cursor: pointer; touch-action: none;
+}
+#leave-chart:focus-within { outline: 2px solid var(--blue); outline-offset: 6px; border-radius: 4px; }
+
+#leave-hours {
+  display: flex; margin-top: 8px; font-size: 11px; color: var(--dim);
+}
+#leave-hours span { flex: 1; }
 
 #departure-row {
   display: flex; align-items: center; gap: 8px;
@@ -533,6 +578,14 @@ input  { font: inherit; border: none; outline: none; color: var(--text); backgro
 .user-location-accuracy {
   border: 2px solid rgba(74,158,255,0.3);
   background: rgba(74,158,255,0.1); border-radius: 50%;
+}
+
+/* ── Phone ── */
+@media (max-width: 639px) {
+  #search-bar { gap: 6px; }
+  .icon-btn { width: 42px; height: 42px; }
+  #search-dropdown { right: 12px; }
+  .leaflet-control-zoom { display: none; } /* pinch instead */
 }
 
 /* ── Desktop ── */

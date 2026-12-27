@@ -6,6 +6,8 @@ const MapModule = (() => {
   let originMarker;
   let destMarker;
   let routePolylines = [];
+  let badges = [];
+  let badgeList = [];
   let previewMarker;
   let isFollowing = false;
 
@@ -21,10 +23,13 @@ const MapModule = (() => {
     L.tileLayer(TILE_URL, {
       attribution: TILE_ATTR,
       maxZoom: 19,
+      className: 'base-tiles',
     }).addTo(map);
 
-    // Zoom control on the right
-    L.control.zoom({ position: 'topright' }).addTo(map);
+    // Zoom control, clear of the search and radar bars
+    L.control.zoom({ position: 'bottomright' }).addTo(map);
+
+    map.on('zoomend', () => drawBadges(badgeList));
 
     return map;
   }
@@ -100,12 +105,39 @@ const MapModule = (() => {
       map.removeLayer(line);
     }
     routePolylines = [];
+    drawBadges([]);
   }
 
-  function fitToRoute(coords, padding) {
+  /** badges: [{ lat, lng, text, title, cssClass }] */
+  function drawBadges(list) {
+    badgeList = list;
+    for (const b of badges) map.removeLayer(b);
+    badges = withRoom(list).map((b) => L.marker([b.lat, b.lng], {
+      icon: L.divIcon({ className: `weather-badge ${b.cssClass}`, html: `<span>${b.text}</span>`, iconSize: [0, 0] }),
+      title: b.title,
+      interactive: false,
+    }).addTo(map));
+  }
+
+  /** Where badges would overlap at this zoom, keep the one that slows you most. */
+  function withRoom(list) {
+    const kept = [];
+    for (const b of [...list].sort((a, c) => a.speedFactor - c.speedFactor)) {
+      const at = map.latLngToContainerPoint([b.lat, b.lng]);
+      if (kept.every((k) => Math.abs(k.at.x - at.x) > 78 || Math.abs(k.at.y - at.y) > 36)) kept.push({ b, at });
+    }
+    return kept.map((k) => k.b);
+  }
+
+  function fitToRoute(coords, covered) {
     if (!coords || coords.length === 0) return;
     const bounds = L.latLngBounds(coords);
-    map.fitBounds(bounds, { padding: padding || [50, 50], maxZoom: 16 });
+    // Keep clear of the search bar and the route panel
+    map.fitBounds(bounds, {
+      paddingTopLeft: [40 + (covered?.left || 0), 110],
+      paddingBottomRight: [40, 40 + (covered?.bottom || 0)],
+      maxZoom: 16,
+    });
   }
 
   function flyTo(lat, lng, zoom) {
@@ -153,6 +185,7 @@ const MapModule = (() => {
     setPreviewMarker,
     clearPreviewMarker,
     drawRoute,
+    drawBadges,
     clearRoute,
     fitToRoute,
     flyTo,

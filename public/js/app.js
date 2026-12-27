@@ -8,12 +8,15 @@ const App = (() => {
     origin: null,       // { lat, lng, name }
     destination: null,   // { lat, lng, name }
     route: null,         // from RoutingModule
-    routeWeather: null,  // from RouteWeather
+    forecast: null,      // weather samples along the route
+    forecastAt: 0,
+    routeWeather: null,  // the plan for the chosen departure time
     departureTime: new Date(),
     navigating: false,
     hasGps: false,
   };
 
+  const FORECAST_MAX_AGE_MS = 30 * 60 * 1000;
   const NAV_RECALC_INTERVAL_MS = 60000; // recalculate ETA every 60s while navigating
   let navRecalcTime = 0;
 
@@ -158,7 +161,7 @@ const App = (() => {
       MapModule.drawRoute([{ coords: state.route.rawCoords, color: '#4a9eff' }]);
       MapModule.setOriginMarker(state.origin.lat, state.origin.lng, state.origin.name);
       MapModule.setDestMarker(state.destination.lat, state.destination.lng, state.destination.name);
-      MapModule.fitToRoute(state.route.rawCoords, [60, 60]);
+      MapModule.fitToRoute(state.route.rawCoords, UI.coveredArea());
 
       // 3. Show basic route info while weather loads
       UI.showRoutePanel();
@@ -169,38 +172,10 @@ const App = (() => {
         deltaClass: 'clear',
       });
 
-      // 4. Compute weather-adjusted ETA
-      state.routeWeather = await RouteWeather.computeRouteWeather(
-        state.route.rawCoords,
-        state.route.duration,
-        state.route.distance,
-        state.departureTime
-      );
-
-      // 5. Draw color-coded route
-      MapModule.drawRoute(state.routeWeather.segments);
-
-      // 6. Format and display
-      if (state.routeWeather.weatherUnavailable) {
-        UI.updateRouteInfo({
-          eta: Utils.formatDuration(state.routeWeather.adjustedDuration),
-          distance: Utils.formatDistance(state.route.distance),
-          delta: `Weather unavailable · traffic est. applied`,
-          deltaClass: 'clear',
-        });
-      } else {
-        const display = ETAModule.formatRouteDisplay(state.routeWeather, state.route, state.departureTime);
-
-        UI.updateRouteInfo({
-          eta: display.eta,
-          distance: display.distance,
-          delta: display.delta,
-          deltaClass: display.deltaClass,
-        });
-
-        UI.renderWeatherTimeline(display.timelinePoints);
-        UI.renderDirections(display.directionSteps);
-      }
+      // 4. Weather along the route, then everything that depends on it
+      state.forecast = null;
+      await updateForecast();
+      showPlan();
 
     } catch (err) {
       console.error('Route error:', err);
@@ -210,53 +185,56 @@ const App = (() => {
     }
   }
 
-  async function handleDepartureChange(newTime) {
-    if (!state.route) return;
-    state.departureTime = newTime;
-
-    UI.showLoading();
+  /** Fetch the forecast if there's none or it's getting old. An old one beats nothing. */
+  async function updateForecast() {
+    if (state.forecast && Date.now() - state.forecastAt < FORECAST_MAX_AGE_MS) return;
+    const route = state.route;
     try {
-      // Re-run weather (not routing) with new departure time
-      state.routeWeather = await RouteWeather.computeRouteWeather(
-        state.route.rawCoords,
-        state.route.duration,
-        state.route.distance,
-        state.departureTime
-      );
-
-      MapModule.drawRoute(state.routeWeather.segments);
-
-      if (state.routeWeather.weatherUnavailable) {
-        UI.updateRouteInfo({
-          eta: Utils.formatDuration(state.routeWeather.adjustedDuration),
-          distance: Utils.formatDistance(state.route.distance),
-          delta: 'Weather unavailable · traffic est. applied',
-          deltaClass: 'clear',
-        });
-      } else {
-        const display = ETAModule.formatRouteDisplay(state.routeWeather, state.route, state.departureTime);
-
-        UI.updateRouteInfo({
-          eta: display.eta,
-          distance: display.distance,
-          delta: display.delta,
-          deltaClass: display.deltaClass,
-        });
-
-        UI.renderWeatherTimeline(display.timelinePoints);
-        UI.renderDirections(display.directionSteps);
-      }
+      const forecast = await RouteWeather.load(route);
+      if (route !== state.route) return; // a newer route replaced this one meanwhile
+      state.forecast = forecast;
+      state.forecastAt = Date.now();
+      const options = RouteWeather.departures(forecast, route);
+      UI.renderDepartures(options, ETAModule.departureAdvice(options));
     } catch (err) {
-      UI.toast('Could not update weather', 'error');
+      console.warn('Weather fetch failed:', err);
+    }
+  }
+
+  /** Work out the trip for the chosen departure time and show it. */
+  function showPlan() {
+    if (!state.route) return;
+    const plan = state.forecast && RouteWeather.plan(state.forecast, state.route, state.departureTime);
+    state.routeWeather = plan;
+
+    if (!plan || plan.weatherUnavailable) {
+      MapModule.drawRoute([{ coords: state.route.rawCoords, color: RouteWeather.COLORS.unknown }]);
       UI.updateRouteInfo({
         eta: Utils.formatDuration(state.route.duration),
         distance: Utils.formatDistance(state.route.distance),
-        delta: 'Weather unavailable',
-        deltaClass: 'clear',
+        delta: plan ? 'No forecast for that time' : 'Weather unavailable',
+        deltaClass: 'unknown',
       });
-    } finally {
-      UI.hideLoading();
+      UI.renderWeatherTimeline([]);
+      UI.renderDirections(ETAModule.formatRouteDisplay({ timeline: [] }, state.route).directionSteps);
+    } else {
+      const display = ETAModule.formatRouteDisplay(plan, state.route);
+      MapModule.drawRoute(RouteWeather.colorSegments(state.route.rawCoords, plan.timeline));
+      MapModule.drawBadges(ETAModule.mapBadges(plan.timeline));
+      UI.updateRouteInfo(display);
+      UI.renderWeatherTimeline(display.timelinePoints);
+      UI.renderDirections(display.directionSteps);
     }
+    UI.markDeparture(state.departureTime);
+  }
+
+  async function handleDepartureChange(newTime) {
+    state.departureTime = newTime;
+    if (!state.route) return;
+    showPlan(); // instant, from the forecast we have
+    const had = state.forecastAt;
+    await updateForecast();
+    if (state.forecastAt !== had) showPlan();
   }
 
   // --- Side menu ---
@@ -356,25 +334,7 @@ const App = (() => {
   }
 
   function refreshDisplay() {
-    if (!state.routeWeather || !state.route) return;
-    if (state.routeWeather.weatherUnavailable) {
-      UI.updateRouteInfo({
-        eta: Utils.formatDuration(state.route.duration),
-        distance: Utils.formatDistance(state.route.distance),
-        delta: 'Weather unavailable',
-        deltaClass: 'clear',
-      });
-    } else {
-      const display = ETAModule.formatRouteDisplay(state.routeWeather, state.route, state.departureTime);
-      UI.updateRouteInfo({
-        eta: display.eta,
-        distance: display.distance,
-        delta: display.delta,
-        deltaClass: display.deltaClass,
-      });
-      UI.renderWeatherTimeline(display.timelinePoints);
-      UI.renderDirections(display.directionSteps);
-    }
+    if (state.route && state.forecast) showPlan();
   }
 
   // --- Tap-on-map ---
@@ -464,24 +424,17 @@ const App = (() => {
       return;
     }
 
-    const remainingFraction = state.route.distance > 0 ? remainingDistance / state.route.distance : 0;
-    const remainingBaseDuration = state.route.duration * remainingFraction;
-
     try {
-      const updatedWeather = await RouteWeather.computeRouteWeather(
-        remainingCoords,
-        remainingBaseDuration,
-        remainingDistance,
-        new Date()
-      );
+      await updateForecast();
+      if (!state.forecast) return;
 
-      if (updatedWeather.weatherUnavailable) return;
+      // Forecast samples are measured along the route's shape, so measure the same way
+      let driven = 0;
+      for (let i = 1; i <= nearestIdx; i++) driven += Utils.haversineDistance(...coords[i - 1], ...coords[i]);
+      const updated = RouteWeather.plan(state.forecast, state.route, new Date(), driven);
+      if (updated.weatherUnavailable) return;
 
-      const display = ETAModule.formatRouteDisplay(
-        updatedWeather,
-        { ...state.route, distance: remainingDistance, duration: remainingBaseDuration },
-        new Date()
-      );
+      const display = ETAModule.formatRouteDisplay(updated, { ...state.route, distance: remainingDistance });
 
       UI.updateRouteInfo({
         eta: display.eta,
@@ -504,12 +457,8 @@ const App = (() => {
       UI.stopNavMode();
       // Restore full route display
       if (state.route) {
-        MapModule.fitToRoute(state.route.rawCoords, [60, 60]);
-        if (state.routeWeather && !state.routeWeather.weatherUnavailable) {
-          const display = ETAModule.formatRouteDisplay(state.routeWeather, state.route, state.departureTime);
-          UI.updateRouteInfo({ eta: display.eta, distance: display.distance, delta: display.delta, deltaClass: display.deltaClass });
-          UI.renderWeatherTimeline(display.timelinePoints);
-        }
+        MapModule.fitToRoute(state.route.rawCoords, UI.coveredArea());
+        showPlan();
       }
       UI.snapTo(UI.SNAP_HALF);
     } else {
@@ -533,6 +482,7 @@ const App = (() => {
 
     state.destination = null;
     state.route = null;
+    state.forecast = null;
     state.routeWeather = null;
 
     MapModule.clearRoute();
