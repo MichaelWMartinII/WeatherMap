@@ -44,7 +44,7 @@ A navigation PWA with live radar overlay and weather-adjusted ETAs. Built with v
 | Geocoding | [Photon by Komoot](https://photon.komoot.io) |
 | Weather | [Open-Meteo](https://open-meteo.com) (free, no key) |
 | Radar | [RainViewer](https://www.rainviewer.com/api.html) |
-| Offline | Service worker (Cache API, `weathermap-v5`) |
+| Offline | Service worker (Cache API, `weathermap-v6`) |
 
 No npm. No build step. All dependencies via CDN.
 

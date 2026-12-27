@@ -1,25 +1,27 @@
-const CACHE_NAME = 'weathermap-v5';
+// On every release, raise the number here and after ?v= below and in index.html,
+// so nobody runs new pages with old scripts from their browser's cache.
+const CACHE_NAME = 'weathermap-v6';
 const PRECACHE = [
   './',
   './index.html',
-  './css/main.css',
-  './js/app.js',
-  './js/map.js',
-  './js/search.js',
-  './js/routing.js',
-  './js/weather.js',
-  './js/radar.js',
-  './js/route-weather.js',
-  './js/eta.js',
-  './js/ui.js',
-  './js/geo.js',
-  './js/share.js',
-  './js/utils.js',
+  './css/main.css?v=6',
+  './js/app.js?v=6',
+  './js/map.js?v=6',
+  './js/search.js?v=6',
+  './js/routing.js?v=6',
+  './js/weather.js?v=6',
+  './js/radar.js?v=6',
+  './js/route-weather.js?v=6',
+  './js/eta.js?v=6',
+  './js/ui.js?v=6',
+  './js/geo.js?v=6',
+  './js/share.js?v=6',
+  './js/utils.js?v=6',
 ];
 
 self.addEventListener('install', (e) => {
   e.waitUntil(
-    caches.open(CACHE_NAME).then((cache) => cache.addAll(PRECACHE))
+    caches.open(CACHE_NAME).then((cache) => cache.addAll(PRECACHE.map((u) => new Request(u, { cache: 'reload' }))))
   );
   self.skipWaiting();
 });
