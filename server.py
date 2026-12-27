@@ -85,7 +85,7 @@ def stop_sharing(token: str):
 
 @app.get("/health")
 def health():
-    return {"ok": True, "sessions": len(store)}
+    return {"ok": True}  # no session count: it would reveal when Michael is sharing
 
 
 # Serve static files last so API routes take priority. Only public/ is served:

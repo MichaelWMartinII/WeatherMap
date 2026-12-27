@@ -48,14 +48,22 @@ const MapModule = (() => {
       fillOpacity: 1,
       weight: 2,
     }).addTo(map);
-    if (label) originMarker.bindTooltip(label);
+    if (label) originMarker.bindTooltip(textEl(label));
     return originMarker;
+  }
+
+  // Leaflet renders string tooltips as HTML; place names come from OpenStreetMap,
+  // which anyone can edit, so hand Leaflet a text-only element instead.
+  function textEl(text) {
+    const span = document.createElement('span');
+    span.textContent = String(text);
+    return span;
   }
 
   function setDestMarker(lat, lng, label) {
     if (destMarker) map.removeLayer(destMarker);
     destMarker = L.marker([lat, lng]).addTo(map);
-    if (label) destMarker.bindTooltip(label);
+    if (label) destMarker.bindTooltip(textEl(label));
     return destMarker;
   }
 

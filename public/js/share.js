@@ -5,7 +5,7 @@
  * Receiver: startTracking(token) → polls every 5s → calls onUpdate(pos)
  */
 const ShareModule = (() => {
-  const RELAY = 'https://weathermap.michaelwmartinjr.com';
+  const RELAY = 'https://weathermap-relay.michaelwmartinjr.com';
   const POST_INTERVAL_MS = 5000;
   const POLL_INTERVAL_MS = 5000;
 
