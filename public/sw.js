@@ -1,24 +1,24 @@
 // On every release, raise the number here and after ?v= below and in index.html,
 // so nobody runs new pages with old scripts from their browser's cache.
-const CACHE_NAME = 'weathermap-v7';
+const CACHE_NAME = 'weathermap-v8';
 const PRECACHE = [
   './',
   './index.html',
-  './css/main.css?v=7',
+  './css/main.css?v=8',
   './fonts/stix-two-text.woff2',
-  './js/icons.js?v=7',
-  './js/app.js?v=7',
-  './js/map.js?v=7',
-  './js/search.js?v=7',
-  './js/routing.js?v=7',
-  './js/weather.js?v=7',
-  './js/radar.js?v=7',
-  './js/route-weather.js?v=7',
-  './js/eta.js?v=7',
-  './js/ui.js?v=7',
-  './js/geo.js?v=7',
-  './js/share.js?v=7',
-  './js/utils.js?v=7',
+  './js/icons.js?v=8',
+  './js/app.js?v=8',
+  './js/map.js?v=8',
+  './js/search.js?v=8',
+  './js/routing.js?v=8',
+  './js/weather.js?v=8',
+  './js/radar.js?v=8',
+  './js/route-weather.js?v=8',
+  './js/eta.js?v=8',
+  './js/ui.js?v=8',
+  './js/geo.js?v=8',
+  './js/share.js?v=8',
+  './js/utils.js?v=8',
 ];
 
 self.addEventListener('install', (e) => {

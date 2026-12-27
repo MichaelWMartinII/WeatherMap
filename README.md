@@ -17,13 +17,14 @@ See the weather you'll drive through, and when to leave. A route planner with li
 **Weather-Adjusted ETAs**
 - Routes divided into sample points; Open-Meteo weather fetched at each
 - Weather is read at the hour you'd reach each point, in absolute time, so crossing a time zone doesn't shift it
+- Snow and rain are weighed by their chance: under 30% adds no delay, 30–60% is shown as possible and counts for half
 - Speed factors per condition: storms 55–70%, snow 55–80%, rain 65–95%, fog 75–85%, clear 100%
 - Color-coded route segments (white clear, blue rain, red heavy rain or storms, purple snow, gray fog)
 - Weather list showing conditions along the full route
 - **When to leave**: weather delay for each of the next 24 departure hours. Drag across the bars and the route, badges and ETA follow at once
 
 **Radar**
-- Animated radar overlay via RainViewer (past observations + nowcast)
+- Animated radar overlay via RainViewer (the past two hours)
 - Frame playback with timeline slider and time labels
 - Auto-refreshes every 10 minutes
 
@@ -43,7 +44,7 @@ See the weather you'll drive through, and when to leave. A route planner with li
 | Geocoding | [Photon by Komoot](https://photon.komoot.io) |
 | Weather | [Open-Meteo](https://open-meteo.com) (free, no key) |
 | Radar | [RainViewer](https://www.rainviewer.com/api.html) |
-| Offline | Service worker (Cache API, `weathermap-v6`) |
+| Offline | Service worker (Cache API, `weathermap-v8`) |
 
 No npm. No build step. All dependencies via CDN.
 

@@ -41,6 +41,13 @@ const WeatherModule = (() => {
   };
 
   const NO_FORECAST = { label: 'No forecast', icon: 'unknown', speedFactor: 1.0, cssClass: 'unknown' };
+  // Models often put snow or rain in an hour that stays dry, so the wording follows the chance of it
+  const LIKELY = 60;   // percent: say it plainly
+  const POSSIBLE = 30; // below this it's a footnote, not a delay
+
+  const MAX_SNOW_TEMP = 2; // °C. Warmer than this it nearly always falls as rain
+  const SNOW_AS_RAIN = { 71: 61, 73: 63, 75: 65, 77: 51, 85: 80, 86: 82 };
+
   const MAX_GAP_MS = 90 * 60 * 1000; // further than this from any hour we have: say so, don't guess
 
   /**
@@ -50,10 +57,30 @@ const WeatherModule = (() => {
     return WMO_MAP[code] || NO_FORECAST;
   }
 
+  const kindOf = (code) => {
+    if (code >= 95) return 'storms';
+    if (SNOW_AS_RAIN[code]) return 'snow';
+    return [56, 57, 66, 67].includes(code) ? 'freezing rain' : 'rain';
+  };
+
+  /**
+   * What to say, and how much to slow down, given the temperature (°C) and the
+   * chance of precipitation (percent). Without a chance the code is taken at its word.
+   */
+  function likelyCondition(code, temperature, chance) {
+    const asRain = temperature > MAX_SNOW_TEMP && SNOW_AS_RAIN[code];
+    const condition = weatherCodeToCondition(asRain || code);
+    if (code < 51 || chance == null || chance >= LIKELY) return condition;
+    const kind = kindOf(asRain || code);
+    return chance >= POSSIBLE
+      ? { ...condition, label: `Possible ${kind}`, speedFactor: (1 + condition.speedFactor) / 2 }
+      : { label: `Slight chance of ${kind}`, icon: 'cloud', speedFactor: 1, cssClass: 'clear' };
+  }
+
   /**
    * Fetch hourly forecasts for several points in one request.
    * points: [{ lat, lng }]
-   * Returns, in the same order: [{ time: [ms], weatherCode, temperature, isDay, utcOffset }]
+   * Returns, in the same order: [{ time: [ms], weatherCode, chance, temperature, isDay, utcOffset }]
    * Times are absolute, so a drive that crosses time zones reads the right hour.
    */
   async function fetchWeatherForPoints(points) {
@@ -62,7 +89,7 @@ const WeatherModule = (() => {
     const params = new URLSearchParams({
       latitude: points.map((p) => p.lat.toFixed(4)).join(','),
       longitude: points.map((p) => p.lng.toFixed(4)).join(','),
-      hourly: 'weather_code,temperature_2m,is_day',
+      hourly: 'weather_code,precipitation_probability,temperature_2m,is_day',
       forecast_days: '7',
       timezone: 'auto',
       timeformat: 'unixtime',
@@ -80,6 +107,7 @@ const WeatherModule = (() => {
     return data.map((d) => ({
       time: d.hourly.time.map((t) => t * 1000),
       weatherCode: d.hourly.weather_code,
+      chance: d.hourly.precipitation_probability,
       temperature: d.hourly.temperature_2m,
       isDay: d.hourly.is_day,
       utcOffset: d.utc_offset_seconds,
@@ -99,7 +127,7 @@ const WeatherModule = (() => {
     });
     if (best < 0) return NO_FORECAST;
 
-    const condition = weatherCodeToCondition(hourly.weatherCode[best]);
+    const condition = likelyCondition(hourly.weatherCode[best], hourly.temperature[best], hourly.chance?.[best]);
     const dark = hourly.isDay?.[best] === 0;
     return {
       ...condition,

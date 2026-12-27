@@ -114,3 +114,17 @@ test('a clear night gets a moon, and snow at night is still snow', () => {
   const at = (code, day) => WeatherModule.getConditionAtTime({ ...forecast(() => code), isDay: Array(48).fill(day) }, START).icon;
   assert.deepEqual([at(0, 1), at(0, 0), at(75, 0)], ['clear', 'night', 'snow']);
 });
+
+test('snow is only stated plainly when it is likely', () => {
+  const { WeatherModule } = app();
+  const at = (code, temperature, chance) => WeatherModule.getConditionAtTime(
+    { time: [START], weatherCode: [code], temperature: [temperature], chance: [chance] }, START);
+  assert.equal(at(75, -3, 90).label, 'Heavy snow');
+  assert.equal(at(75, -3, null).label, 'Heavy snow'); // no chance given: believe the code
+  assert.deepEqual([at(73, -3, 45).label, at(73, -3, 45).cssClass, at(73, -3, 45).speedFactor], ['Possible snow', 'snow', 0.85]);
+  assert.deepEqual([at(75, -3, 8).label, at(75, -3, 8).cssClass, at(75, -3, 8).speedFactor], ['Slight chance of snow', 'clear', 1]);
+  assert.equal(at(73, 6, 90).label, 'Rain'); // too warm for snow
+  assert.equal(at(66, -1, 20).label, 'Slight chance of freezing rain');
+  assert.equal(at(45, 1, 0).label, 'Fog'); // fog isn't precipitation
+  assert.equal(at(3, 1, 0).label, 'Overcast');
+});

@@ -55,13 +55,6 @@ const RadarModule = (() => {
         }
       }
 
-      // Nowcast (forecast) frames
-      if (data.radar && data.radar.nowcast) {
-        for (const f of data.radar.nowcast) {
-          frames.push({ path: f.path, time: f.time });
-        }
-      }
-
       // Update slider
       slider.max = Math.max(0, frames.length - 1);
 
@@ -94,7 +87,8 @@ const RadarModule = (() => {
     // Remove previous layer, add only the current one
     removeCurrentLayer();
 
-    const url = `${tileHost}${frames[index].path}/${TILE_SIZE}/{z}/{x}/{y}/2/1_1.png`;
+    // 1_0: smoothed, without RainViewer's snow colours, which paint the faintest echo as solid white
+    const url = `${tileHost}${frames[index].path}/${TILE_SIZE}/{z}/{x}/{y}/2/1_0.png`;
     currentLayer = L.tileLayer(url, {
       tileSize: TILE_SIZE,
       opacity: 0.7,
